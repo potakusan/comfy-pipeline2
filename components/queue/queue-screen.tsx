@@ -251,6 +251,7 @@ export function QueueScreen() {
                 <span className="label">GPU 温度</span>
                 <span className="measured" style={{ color: thermal.cooling ? "var(--color-accent)" : "var(--color-cool)" }}>
                   {thermal.temp}°C
+                  {typeof data.clock.applied === "number" && ` ・上限 ${data.clock.applied}MHz`}
                   {thermal.cooling && ` ・休憩中${thermal.coolingSince ? ` ${formatDuration(Math.round((now - thermal.coolingSince) / 1000))}` : ""}(${thermal.resumeAt}°C で再開)`}
                 </span>
               </div>

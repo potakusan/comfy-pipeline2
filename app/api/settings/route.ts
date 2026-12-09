@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readSettings, readThermal, writeSettings, writeThermal } from "@/lib/server/store";
 import { readGpuTemp } from "@/lib/server/thermal";
+import { clockCapStatus, retryClockCapNow } from "@/lib/server/gpu-clock";
 import { listNodeOptions } from "@/lib/server/comfy";
 import { fail, UserError } from "@/lib/server/http";
 import type { GenerationSettings } from "@/lib/comfy/comfy-types";
@@ -37,7 +38,7 @@ export async function GET() {
   } catch (e) {
     warning = e instanceof Error ? e.message : "選択肢を取得できませんでした";
   }
-  return NextResponse.json({ settings, thermal: readThermal(), gpuTemp: await readGpuTemp(), options, warning });
+  return NextResponse.json({ settings, thermal: readThermal(), gpuTemp: await readGpuTemp(), clock: await clockCapStatus(true), options, warning });
 }
 
 export async function PUT(req: NextRequest) {
@@ -50,6 +51,7 @@ export async function PUT(req: NextRequest) {
       if (v !== undefined && !(typeof v === "number" && v > 0 && v <= 1)) throw new UserError("ノイズ除去の強さは、0より大きく1以下にしてください");
     }
     const thermal = body.thermal ? writeThermal(body.thermal) : readThermal();
+    if (body.thermal) retryClockCapNow();
     return NextResponse.json({ settings: writeSettings(patch as Partial<GenerationSettings>), thermal });
   } catch (e) {
     return fail(e);

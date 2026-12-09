@@ -1,5 +1,5 @@
 import type { PresetType } from "@/lib/comfy/comfy-types";
-import type { ThermalStatus } from "@/lib/comfy/thermal";
+import type { ClockCapStatus, ThermalStatus } from "@/lib/comfy/thermal";
 
 export interface SlimPreset {
   id: string;
@@ -76,6 +76,8 @@ export interface QueueResponse {
   feedError: string | null;
   /** GPU の温度と、熱いので送り出しを休んでいるか */
   thermal: ThermalStatus;
+  /** 生成中だけかける GPU クロックの上限 */
+  clock: ClockCapStatus;
   groups: Record<string, { label: string; total: number; remaining: number }>;
   /** 実行中のプリセットと、一時停止で保留に戻る枚数(実行中がなければ null) */
   pause: { currentName: string; holdImages: number } | null;

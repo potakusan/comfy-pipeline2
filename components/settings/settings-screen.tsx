@@ -10,18 +10,27 @@ import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/components/generate/picker";
 import { SIZE_PRESETS } from "@/lib/comfy/prompt";
 import type { GenerationSettings } from "@/lib/comfy/comfy-types";
-import type { ThermalSettings } from "@/lib/comfy/thermal";
+import type { ClockCapStatus, ThermalSettings } from "@/lib/comfy/thermal";
 
 interface SettingsResponse {
   settings: GenerationSettings;
   thermal: ThermalSettings;
   /** いまの GPU 温度(取れなければ null) */
   gpuTemp: number | null;
+  clock: ClockCapStatus;
   options: { checkpoints: string[]; upscalers: string[]; samplers: string[]; schedulers: string[] };
   warning?: string;
 }
 
 const asItems = (names: string[]) => names.map((n) => ({ id: n, name: n }));
+
+/** クロック上限ごとの、上限なしと比べた遅さと消費電力(この PC の RTX 5070 Ti で、いつもの生成を測った目安) */
+const CLOCK_CAP_EFFECT: Record<number, string> = {
+  2500: "約4%遅く・電力−17%",
+  2300: "約15%遅く・電力−32%",
+  2100: "約26%遅く・電力−40%",
+  1900: "約33%遅く・電力−43%",
+};
 
 function NumberField({ id, label, value, step, onChange }: { id: string; label: string; value: number; step?: number; onChange: (n: number) => void }) {
   return (
@@ -132,6 +141,33 @@ export function SettingsScreen() {
         </label>
         <NumberField id="pause-at" label="休憩する温度(°C)" value={thermal.pauseAt} onChange={(n) => setThermal({ ...thermal, pauseAt: n })} />
         <NumberField id="resume-at" label="再開する温度(°C)" value={thermal.resumeAt} onChange={(n) => setThermal({ ...thermal, resumeAt: n })} />
+        <div className="panel-body">
+          <span className="label" id="clock-label">生成中のクロック上限</span>
+          {data.clock.available.length === 0 ? (
+            <p className="label" style={{ fontSize: "var(--text-xs)" }}>
+              上限のタスクが登録されていません。PC で <code>scripts/gpu-clock/register.ps1</code> を実行すると選べます(管理者の確認が1回出ます)。
+            </p>
+          ) : (
+            <div role="group" aria-labelledby="clock-label" style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-xs)" }}>
+              <button type="button" className="chip" aria-pressed={thermal.clockCapMhz == null} onClick={() => setThermal({ ...thermal, clockCapMhz: null })}>
+                上限なし
+              </button>
+              {data.clock.available.map((mhz) => (
+                <button key={mhz} type="button" className="chip" aria-pressed={thermal.clockCapMhz === mhz} onClick={() => setThermal({ ...thermal, clockCapMhz: mhz })}>
+                  {mhz}MHz
+                  {CLOCK_CAP_EFFECT[mhz] && <span className="measured" style={{ marginLeft: 6 }}>{CLOCK_CAP_EFFECT[mhz]}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          {thermal.clockCapMhz != null && data.clock.available.length > 0 && !data.clock.available.includes(thermal.clockCapMhz) && (
+            <p role="alert" style={{ color: "var(--color-bad)" }}>{thermal.clockCapMhz}MHz のタスクは登録されていないため、上限はかかりません。上から選び直してください。</p>
+          )}
+          {data.clock.error && <p className="label" style={{ color: "var(--color-bad)" }}>{data.clock.error}</p>}
+          <p className="label" style={{ fontSize: "var(--text-xs)" }}>
+            ComfyUI に生成がある間だけかけ、終わって1分たつと外します(テスト生成・再生成・v1 からの生成も含む)。
+          </p>
+        </div>
         <p className="label" style={{ padding: "var(--space-xs) var(--space-md)", fontSize: "var(--text-xs)" }}>
           休憩する温度に達すると次の1枚を送らずに待ち、再開する温度まで下がったら続きを送ります。送り済みの1〜2枚はそのまま終わります。
           {data.gpuTemp != null ? ` いまの GPU: ${data.gpuTemp}°C` : " GPU の温度を読めないため、いまは休憩しません(nvidia-smi が必要です)。"}

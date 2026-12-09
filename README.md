@@ -21,6 +21,15 @@
 「再開する温度」(既定 63°C)まで下がると続きを送る。温度とオン/オフは「設定」、休憩中かどうかは「キュー」に出る。
 テスト生成・再生成・「あと n 枚」は直接 ComfyUI へ送るので、この休憩の対象外。
 
+ComfyUI に生成がある間だけ、GPU クロックに上限(「設定」で 1900/2100/2300/2500MHz から選ぶ。既定 2300MHz)をかけ、
+終わって1分たつと外す。クロックの変更には管理者権限が要るので、最初に一度だけ次を実行して、上限ごとのタスクを登録しておく(UAC の確認が出る)。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\gpu-clock\register.ps1             # 1900,2100,2300,2500 と解除を登録
+powershell -ExecutionPolicy Bypass -File scripts\gpu-clock\register.ps1 -Mhz 2200   # 上限を変えて登録し直す
+powershell -ExecutionPolicy Bypass -File scripts\gpu-clock\register.ps1 -Remove     # タスクを消して上限も外す
+```
+
 画面幅 900px 以上(タブレット横向きなど)では、下のタブバーが左のレールに替わり、2列表示になる。
 
 ## リリース作業の流れ
