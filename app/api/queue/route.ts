@@ -6,6 +6,7 @@ import { cancelEntry, clearWaiting, lastFeedError, pauseAfterCurrentSet, planPau
 import { ensureFeeder } from "@/lib/server/feeder";
 import { interrupt } from "@/lib/server/comfy";
 import { getLive } from "@/lib/server/ws";
+import { checkThermal } from "@/lib/server/thermal";
 import { fail } from "@/lib/server/http";
 import { secondsFromDurations } from "@/lib/comfy/eta";
 
@@ -54,6 +55,7 @@ export async function GET() {
       waiting,
       waitingImages: waiting.reduce((n, w) => n + w.count, 0),
       feedError: lastFeedError(),
+      thermal: await checkThermal(),
       groups,
       pause: (() => {
         const p = planPause(queue);

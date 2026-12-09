@@ -24,6 +24,7 @@ import {
 import { DATA_DIR } from "./env";
 import type { PlannedItem } from "./plan";
 import { findMoreSource } from "./more";
+import { checkThermal } from "./thermal";
 
 const MAX_IMAGES_PER_ENTRY = 500;
 
@@ -159,6 +160,8 @@ export interface StartResult {
   submitted: number;
   remainingHeld: number;
   error?: string;
+  /** GPU が熱いので、下がるまで待ってから送り始める(再開する温度) */
+  coolingUntil?: number;
 }
 
 const feedState = globalThis as unknown as { __cpFeedChain?: Promise<unknown>; __cpFeedError?: string | null };
@@ -217,15 +220,23 @@ export async function startHeld(): Promise<StartResult> {
     feedState.__cpFeedError = null;
   });
   const r = await feed();
-  return { submitted: held.reduce((n, h) => n + h.count, 0), remainingHeld: readHeld().length, error: r.error };
+  const thermal = await checkThermal();
+  return {
+    submitted: held.reduce((n, h) => n + h.count, 0),
+    remainingHeld: readHeld().length,
+    error: r.error,
+    ...(thermal.cooling ? { coolingUntil: thermal.resumeAt } : {}),
+  };
 }
 
 /**
  * 「これから送る分」から、ComfyUI のキューが FEED_WINDOW 枚に満たない分だけ、1枚ずつ送る。
  * 定期的に呼ばれる(lib/server/feeder.ts)ので、端末を閉じていても生成は続く。
+ * GPU が熱い間は送らない(ComfyUI に置いてある分は終わるので、そのあと GPU が空いて冷える)。
  */
-export function feed(): Promise<{ submitted: number; error?: string }> {
-  if (readTodo().length === 0) return Promise.resolve({ submitted: 0 });
+export async function feed(): Promise<{ submitted: number; error?: string }> {
+  if (readTodo().length === 0) return { submitted: 0 };
+  if ((await checkThermal()).cooling) return { submitted: 0 };
   return exclusive(async () => {
     let submitted = 0;
     try {

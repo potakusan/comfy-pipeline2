@@ -62,8 +62,9 @@ export function QueueScreen() {
   async function start() {
     setStarting(true);
     try {
-      const r = await api<{ submitted: number; remainingHeld: number; error?: string }>("/api/queue", "POST", { action: "start" });
+      const r = await api<{ submitted: number; remainingHeld: number; error?: string; coolingUntil?: number }>("/api/queue", "POST", { action: "start" });
       if (r.error) toast.warning(`${r.submitted}枚を開始しました。残りは送れませんでした`, { description: r.error });
+      else if (r.coolingUntil != null) toast.success(`${r.submitted}枚の生成を開始しました`, { description: `GPU が熱いので、${r.coolingUntil}°C まで下がってから始めます` });
       else toast.success(`${r.submitted}枚の生成を開始しました`);
       await reload();
     } catch (e) {
@@ -160,6 +161,7 @@ export function QueueScreen() {
   const eta = data.secPerImage ? remainingSeconds(remaining, data.secPerImage, stepFraction) : null;
   const etaHeld = data.secPerImage ? remainingSeconds(remaining + heldImages, data.secPerImage, stepFraction) : null;
   const now = data.now;
+  const thermal = data.thermal;
   const recentImages: ViewerImage[] = data.recent.map((r) => ({ path: r.path, caption: r.label }));
 
   return (
@@ -244,9 +246,22 @@ export function QueueScreen() {
                 {eta != null && remaining > 0 ? `約${formatDuration(eta)} ／ ${formatClock(now + eta * 1000, now)}頃` : remaining > 0 ? "計算中(数枚できると出ます)" : "—"}
               </span>
             </div>
+            {thermal.temp != null && (
+              <div className="row" style={{ justifyContent: "space-between", paddingTop: 0 }} aria-live="polite">
+                <span className="label">GPU 温度</span>
+                <span className="measured" style={{ color: thermal.cooling ? "var(--color-accent)" : "var(--color-cool)" }}>
+                  {thermal.temp}°C
+                  {thermal.cooling && ` ・休憩中${thermal.coolingSince ? ` ${formatDuration(Math.round((now - thermal.coolingSince) / 1000))}` : ""}(${thermal.resumeAt}°C で再開)`}
+                </span>
+              </div>
+            )}
             {!running ? (
               <p className="label" style={{ padding: "0 var(--space-md) var(--space-md)" }}>
-                {heldImages > 0 ? "「開始」を押すと生成が始まります。" : "生成中のものはありません。"}
+                {thermal.cooling && data.waitingImages > 0
+                  ? `GPU を冷ましています。${thermal.resumeAt}°C まで下がると続きを送ります。`
+                  : heldImages > 0
+                    ? "「開始」を押すと生成が始まります。"
+                    : "生成中のものはありません。"}
               </p>
             ) : (
               <div className="panel-body">

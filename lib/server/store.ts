@@ -3,6 +3,7 @@ import path from "path";
 import { DATA_DIR } from "./env";
 import type { GenerationSettings, ImageMetadata } from "@/lib/comfy/comfy-types";
 import type { ItemTemplate } from "@/lib/comfy/item";
+import { normalizeThermal, type ThermalSettings } from "@/lib/comfy/thermal";
 
 function readJson<T>(file: string, fallback: T): T {
   try {
@@ -47,6 +48,18 @@ export function readSettings(): GenerationSettings {
 export function writeSettings(patch: Partial<GenerationSettings>): GenerationSettings {
   const next = { ...readSettings(), ...patch };
   writeJson("settings.json", next);
+  return next;
+}
+
+// ---- GPU の温度で休憩する設定(生成設定とは別。雛形に入れない) ----------------------------
+
+export function readThermal(): ThermalSettings {
+  return normalizeThermal(readJson<Partial<ThermalSettings>>("thermal.json", {}));
+}
+
+export function writeThermal(patch: Partial<ThermalSettings>): ThermalSettings {
+  const next = normalizeThermal({ ...readThermal(), ...patch });
+  writeJson("thermal.json", next);
   return next;
 }
 

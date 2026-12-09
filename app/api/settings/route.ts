@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readSettings, writeSettings } from "@/lib/server/store";
+import { readSettings, readThermal, writeSettings, writeThermal } from "@/lib/server/store";
+import { readGpuTemp } from "@/lib/server/thermal";
 import { listNodeOptions } from "@/lib/server/comfy";
 import { fail, UserError } from "@/lib/server/http";
 import type { GenerationSettings } from "@/lib/comfy/comfy-types";
+import type { ThermalSettings } from "@/lib/comfy/thermal";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +22,7 @@ const EDITABLE: (keyof GenerationSettings)[] = [
   "height",
 ];
 
-/** 現在の生成設定と、ComfyUI が持つ選択肢(モデル・サンプラー)。選択肢は取れなくても設定自体は返す。 */
+/** 現在の生成設定・GPU の温度で休憩する設定と、ComfyUI が持つ選択肢(モデル・サンプラー)。選択肢は取れなくても設定自体は返す。 */
 export async function GET() {
   const settings = readSettings();
   const options = { checkpoints: [] as string[], upscalers: [] as string[], samplers: [] as string[], schedulers: [] as string[] };
@@ -35,19 +37,20 @@ export async function GET() {
   } catch (e) {
     warning = e instanceof Error ? e.message : "選択肢を取得できませんでした";
   }
-  return NextResponse.json({ settings, options, warning });
+  return NextResponse.json({ settings, thermal: readThermal(), gpuTemp: await readGpuTemp(), options, warning });
 }
 
 export async function PUT(req: NextRequest) {
   try {
-    const body = (await req.json()) as Partial<GenerationSettings>;
+    const body = (await req.json()) as Partial<GenerationSettings> & { thermal?: Partial<ThermalSettings> };
     const patch: Record<string, unknown> = {};
     for (const key of EDITABLE) if (key in body) patch[key] = body[key];
     for (const key of ["denoise", "upscaleDenoise"]) {
       const v = patch[key];
       if (v !== undefined && !(typeof v === "number" && v > 0 && v <= 1)) throw new UserError("ノイズ除去の強さは、0より大きく1以下にしてください");
     }
-    return NextResponse.json({ settings: writeSettings(patch as Partial<GenerationSettings>) });
+    const thermal = body.thermal ? writeThermal(body.thermal) : readThermal();
+    return NextResponse.json({ settings: writeSettings(patch as Partial<GenerationSettings>), thermal });
   } catch (e) {
     return fail(e);
   }

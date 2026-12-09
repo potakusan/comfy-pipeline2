@@ -6,12 +6,17 @@ import { api, usePoll } from "@/lib/client/use-poll";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/components/generate/picker";
 import { SIZE_PRESETS } from "@/lib/comfy/prompt";
 import type { GenerationSettings } from "@/lib/comfy/comfy-types";
+import type { ThermalSettings } from "@/lib/comfy/thermal";
 
 interface SettingsResponse {
   settings: GenerationSettings;
+  thermal: ThermalSettings;
+  /** いまの GPU 温度(取れなければ null) */
+  gpuTemp: number | null;
   options: { checkpoints: string[]; upscalers: string[]; samplers: string[]; schedulers: string[] };
   warning?: string;
 }
@@ -32,19 +37,23 @@ function NumberField({ id, label, value, step, onChange }: { id: string; label: 
 export function SettingsScreen() {
   const { data, error, loading, reload } = usePoll<SettingsResponse>("/api/settings", null);
   const [draft, setDraft] = useState<GenerationSettings | null>(null);
+  const [thermal, setThermal] = useState<ThermalSettings | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     // 取得した保存値を編集用の下書きに取り込む(初回のみ。編集中に上書きしない)
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (data && !draft) setDraft(data.settings);
-  }, [data, draft]);
+    if (data && !thermal) setThermal(data.thermal);
+  }, [data, draft, thermal]);
 
   async function save() {
-    if (!draft) return;
+    if (!draft || !thermal) return;
     setSaving(true);
     try {
-      await api("/api/settings", "PUT", draft);
+      // 温度は範囲外・逆転をサーバーが直すので、保存後の値を下書きに戻す
+      const r = await api<{ thermal: ThermalSettings }>("/api/settings", "PUT", { ...draft, thermal });
+      setThermal(r.thermal);
       toast.success("保存しました。次の生成から反映されます");
       await reload();
     } catch (e) {
@@ -54,7 +63,7 @@ export function SettingsScreen() {
     }
   }
 
-  if (loading || (data && !draft)) {
+  if (loading || (data && (!draft || !thermal))) {
     return (
       <div className="page" aria-busy="true" aria-label="読み込み中">
         <Skeleton className="h-40 w-full" />
@@ -62,7 +71,7 @@ export function SettingsScreen() {
       </div>
     );
   }
-  if (error || !data || !draft) {
+  if (error || !data || !draft || !thermal) {
     return (
       <div className="page">
         <div className="panel panel-body" role="alert">
@@ -116,6 +125,18 @@ export function SettingsScreen() {
       <p className="label">
         ノイズ除去の強さは 0より大きく1以下。下絵を使わない通常の生成は 1 が標準で、下げると絵が崩れやすくなります。アップスケール後の強さは、追加ステップが1以上のときだけ効き、上げるほど大きく描き直します。
       </p>
+      <section className="seams" aria-label="GPU の温度">
+        <label className="row" htmlFor="thermal-on" style={{ justifyContent: "space-between" }}>
+          <span>GPU が熱くなったら休憩する</span>
+          <Switch id="thermal-on" checked={thermal.enabled} onCheckedChange={(v) => setThermal({ ...thermal, enabled: v })} />
+        </label>
+        <NumberField id="pause-at" label="休憩する温度(°C)" value={thermal.pauseAt} onChange={(n) => setThermal({ ...thermal, pauseAt: n })} />
+        <NumberField id="resume-at" label="再開する温度(°C)" value={thermal.resumeAt} onChange={(n) => setThermal({ ...thermal, resumeAt: n })} />
+        <p className="label" style={{ padding: "var(--space-xs) var(--space-md)", fontSize: "var(--text-xs)" }}>
+          休憩する温度に達すると次の1枚を送らずに待ち、再開する温度まで下がったら続きを送ります。送り済みの1〜2枚はそのまま終わります。
+          {data.gpuTemp != null ? ` いまの GPU: ${data.gpuTemp}°C` : " GPU の温度を読めないため、いまは休憩しません(nvidia-smi が必要です)。"}
+        </p>
+      </section>
       <p className="label">プリセットとLoRAは comfy-pipeline 側のデータを読み取り専用で共有しています。</p>
       <Button size="lg" disabled={saving} onClick={() => void save()}>
         {saving ? "保存中…" : "保存"}
