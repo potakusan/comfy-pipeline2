@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api, usePoll } from "@/lib/client/use-poll";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { GpuPanel } from "./gpu-panel";
 
 interface Stats {
   vramTotal: number;
@@ -50,44 +51,39 @@ export function StatusScreen() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="page" aria-busy="true" aria-label="読み込み中">
-        <Skeleton className="h-28 w-full" />
-        <Skeleton className="h-28 w-full" />
-      </div>
-    );
-  }
-  if (error || !data) {
-    return (
-      <div className="page">
+  return (
+    <div className="page wide">
+      <GpuPanel />
+      <h2 className="status-heading">PC のメモリと ComfyUI</h2>
+      {loading ? (
+        <Skeleton className="h-28 w-full" aria-busy="true" aria-label="読み込み中" />
+      ) : error || !data ? (
         <div className="panel panel-body" role="alert">
-          <h2>PC の状態を取得できません</h2>
+          <h2>ComfyUI から状態を取得できません</h2>
           <p className="label">{error}</p>
           <p className="label">Tailscale が両方の端末でつながっているか、PC で ComfyUI が起動しているかを確認してください。</p>
           <Button onClick={() => void reload()}>再試行</Button>
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="page">
-      <Gauge label="VRAM" total={data.vramTotal} free={data.vramFree} />
-      <Gauge label="メモリ" total={data.ramTotal} free={data.ramFree} />
-      <section className="seams" aria-label="環境">
-        <div className="row">
-          <span className="label" style={{ width: "5.5em" }}>GPU</span>
-          <span className="measured" style={{ overflowWrap: "anywhere" }}>{data.gpuName || "不明"}</span>
-        </div>
-        <div className="row">
-          <span className="label" style={{ width: "5.5em" }}>ComfyUI</span>
-          <span className="measured">{data.comfyVersion || "不明"}</span>
-        </div>
-      </section>
-      <Button variant="outline" size="lg" onClick={() => void free()}>
-        <Eraser /> モデルをメモリから解放
-      </Button>
+      ) : (
+        <>
+          <div className="cols">
+            <Gauge label="メモリ" total={data.ramTotal} free={data.ramFree} />
+            <section className="seams" aria-label="環境">
+              <div className="row">
+                <span className="label" style={{ width: "5.5em" }}>GPU</span>
+                <span className="measured" style={{ overflowWrap: "anywhere" }}>{data.gpuName || "不明"}</span>
+              </div>
+              <div className="row">
+                <span className="label" style={{ width: "5.5em" }}>ComfyUI</span>
+                <span className="measured">{data.comfyVersion || "不明"}</span>
+              </div>
+            </section>
+          </div>
+          <Button variant="outline" size="lg" onClick={() => void free()}>
+            <Eraser /> モデルをメモリから解放
+          </Button>
+        </>
+      )}
     </div>
   );
 }

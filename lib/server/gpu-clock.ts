@@ -46,6 +46,11 @@ export async function clockCapStatus(fresh = false): Promise<ClockCapStatus> {
   return { available: (await listTasks(fresh)).caps, applied: s.applied, error: s.error };
 }
 
+/** いまかけている上限(MHz)。schtasks は起動しない。null は解除済み、undefined は不明 */
+export function appliedClockCap(): number | null | undefined {
+  return state().applied;
+}
+
 /** 設定を変えたら、前の失敗を待たずにすぐ切り替える */
 export function retryClockCapNow(): void {
   const s = state();
