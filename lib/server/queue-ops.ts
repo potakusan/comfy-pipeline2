@@ -4,8 +4,9 @@ import { randomUUID } from "crypto";
 import { buildWorkflow } from "@/lib/comfy/workflow-builder";
 import { renderItem, type ItemTemplate } from "@/lib/comfy/item";
 import { buildOutputPrefix } from "@/lib/comfy/prompt";
+import { applyEdits, groupParts, type PartEdit, type PartGroup } from "@/lib/comfy/template-parts";
 import type { ImageMetadata, LoraEntry } from "@/lib/comfy/comfy-types";
-import { ComfyError, deletePending, getQueue, interrupt, submitPrompt } from "./comfy";
+import { ComfyError, deletePending, getHistory, getQueue, interrupt, submitPrompt } from "./comfy";
 import { UserError } from "./http";
 import { getOutputDir, safePath } from "./env";
 import {
@@ -43,6 +44,67 @@ export function addToHeld(items: PlannedItem[]): { entries: number; images: numb
 
 export function removeHeld(id: string | "all"): void {
   writeHeld(id === "all" ? [] : readHeld().filter((e) => e.id !== id));
+}
+
+// ---- 保留・待機中のタグの編集 -------------------------------------------------------------
+
+/** 指定したアイテム(保留・これから送る分・送信済みで待機中)の、編集できる項目を集める */
+export function readQueueTags(ids: string[]): PartGroup[] {
+  const entries = readEntries();
+  const templates = new Map([...readHeld(), ...readTodo()].map((e) => [e.id, e.template]));
+  return groupParts(
+    ids.flatMap((id) => {
+      const template = templates.get(id) ?? entries[id]?.template;
+      return template ? [{ id, template }] : [];
+    }),
+  );
+}
+
+/**
+ * キューのアイテムのタグを書き換える。ライブラリのプリセットは変えない。
+ * すでに ComfyUI の待機列にある分(次の1枚など)は、新しい内容で送り直す。実行中の1枚はそのまま続ける。
+ */
+export function editQueueTags(edits: PartEdit[]): Promise<{ applied: number; skipped: number }> {
+  return exclusive(async () => {
+    const requested = edits.reduce((n, e) => n + e.refs.length, 0);
+    const ids = new Set(edits.flatMap((e) => e.refs.map((r) => r.id)));
+    const appliedBy = new Map<string, number>();
+    const edit = (id: string, template: ItemTemplate): ItemTemplate => {
+      if (!ids.has(id)) return template;
+      const r = applyEdits(id, template, edits);
+      // 同じアイテムは、これから送る分と雛形の両方にあるので、二重に数えない
+      if (r.applied > 0) appliedBy.set(id, Math.max(appliedBy.get(id) ?? 0, r.applied));
+      return r.template;
+    };
+    writeHeld(readHeld().map((h) => ({ ...h, template: edit(h.id, h.template) })));
+    updateTodo((all) => all.map((t) => ({ ...t, template: edit(t.id, t.template) })));
+    updateEntries((all) => Object.fromEntries(Object.entries(all).map(([id, r]) => [id, { ...r, template: edit(id, r.template) }])));
+
+    const applied = [...appliedBy.values()].reduce((n, x) => n + x, 0);
+    if (applied === 0) throw new UserError("編集している間にキューの内容が変わったため、反映できませんでした。開き直してください");
+
+    const sent = readJobs().filter((j) => j.kind === "batch" && appliedBy.has(j.entryId));
+    if (sent.length > 0) {
+      const pending = new Set((await getQueue()).pending.map((q) => q.promptId));
+      for (const old of sent) if (pending.has(old.promptId)) await resubmit(old);
+    }
+    return { applied, skipped: requested - applied };
+  });
+}
+
+/** 待機列の1枚を、いまの雛形で送り直す。新しいものを先に入れるので、途中で失敗しても元の1枚は残る */
+async function resubmit(old: PendingJob): Promise<void> {
+  const entry = readEntries()[old.entryId];
+  if (!entry) return;
+  const next = await submitImage({ template: entry.template, entryId: old.entryId, index: old.index, kind: old.kind, outputPrefix: old.outputPrefix });
+  updateJobs((js) => [...js, next]);
+  await deletePending([old.promptId]);
+  const q = await getQueue();
+  // 入れ替えている間に元の1枚の実行が始まった・終わったときは、増えないよう新しいほうを取り下げる
+  const started = q.running.some((x) => x.promptId === old.promptId) || (await getHistory(old.promptId)) !== null;
+  const drop = started ? next.promptId : old.promptId;
+  if (started) await deletePending([drop]);
+  updateJobs((js) => js.filter((j) => j.promptId !== drop));
 }
 
 // ---- 1枚分を組み立てて ComfyUI へ送る -----------------------------------------------------

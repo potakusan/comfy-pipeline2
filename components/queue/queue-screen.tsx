@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Ban, Dices, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
+import { Ban, Dices, Pause, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, usePoll } from "@/lib/client/use-poll";
 import type { QueueResponse } from "@/lib/client/types";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Viewer, type ViewerImage } from "@/components/gallery/viewer";
 import { QueueTree } from "./queue-tree";
+import { TagEditSheet } from "./tag-edit-sheet";
 import { formatClock, formatDuration, remainingSeconds } from "@/lib/comfy/eta";
 
 /** セット名。記録がない古い保留は、ラベルの先頭(複数セットのときだけ付く)から推測する */
@@ -46,6 +47,7 @@ export function QueueScreen() {
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; start: number } | null>(null);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [editing, setEditing] = useState<{ ids: string[]; name: string } | null>(null);
 
   async function act(body: Record<string, unknown>, ok?: string) {
     try {
@@ -181,9 +183,15 @@ export function QueueScreen() {
               <QueueTree
                 items={data.held.map((h) => ({ id: h.id, label: h.label, count: h.count, lora: h.loraName, set: setOf(h) }))}
                 removeWord="保留から外す"
+                onEdit={(items, name) => setEditing({ ids: items.map((h) => h.id), name })}
                 onRemove={(h) => void act({ action: "remove-held", id: h.id })}
                 onRemoveMany={(items, name) => void act({ action: "remove-held", ids: items.map((h) => h.id) }, `${name}を保留から外しました`)}
               />
+            )}
+            {data.held.length > 0 && (
+              <Button variant="outline" onClick={() => setEditing({ ids: data.held.map((h) => h.id), name: "保留中すべて" })}>
+                <Pencil /> 保留中のタグをまとめて編集
+              </Button>
             )}
             <div style={{ display: "flex", gap: "var(--space-sm)" }}>
               <Button size="lg" className="flex-1" disabled={data.held.length === 0 || starting} onClick={() => void start()}>
@@ -296,7 +304,10 @@ export function QueueScreen() {
           {data.waiting.length > 0 && (
             <section className="panel" aria-label="待機中">
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <span className="label">待機中</span>
+                <span className="label" style={{ flex: 1 }}>待機中</span>
+                <Button variant="ghost" size="sm" onClick={() => setEditing({ ids: data.waiting.map((w) => w.entryId), name: "待機中すべて" })}>
+                  <Pencil /> タグを編集
+                </Button>
                 <Button variant="ghost" size="sm" onClick={() => window.confirm("待機中の生成をすべて取り消します。実行中の1枚は止まりません。") && void act({ action: "clear" }, "待機中を取り消しました")}>
                   全消去
                 </Button>
@@ -305,6 +316,7 @@ export function QueueScreen() {
                 <QueueTree
                   items={data.waiting.map((w) => ({ id: w.entryId, label: w.label, count: w.count, lora: w.loraName ?? "", set: w.setName ?? (w.label.split(" / ").length >= 3 ? w.label.split(" / ")[0] : null) }))}
                   removeWord="取り消す"
+                  onEdit={(items, name) => setEditing({ ids: items.map((h) => h.id), name })}
                   onRemove={(h) => void act({ action: "cancel-entry", entryId: h.id }, "取り消しました")}
                   onRemoveMany={(items, name) => void cancelMany(items.map((h) => h.id), `${name}を取り消しました`)}
                 />
@@ -334,6 +346,7 @@ export function QueueScreen() {
         )}
       </section>
 
+      {editing && <TagEditSheet ids={editing.ids} name={editing.name} onClose={() => setEditing(null)} onSaved={() => void reload()} />}
       {viewer != null && <Viewer images={viewer.images} start={viewer.start} focusPath={focusPath} onRegenerated={(p) => void regenerated(p)} onClose={() => setViewer(null)} />}
     </div>
   );

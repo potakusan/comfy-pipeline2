@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, X } from "lucide-react";
+import { Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export interface QueueItem {
@@ -30,7 +30,7 @@ const sum = (items: QueueItem[]) => items.reduce((n, i) => n + i.count, 0);
  * キュー(保留・待機中)を「LoRA → セット → プリセット」の順に畳んで見せる。
  * 大量にたまっても縦に伸びないよう、LoRA もセットも最初は閉じていて、開いた中だけ内側でスクロールする。
  */
-export function QueueTree({ items, onRemove, onRemoveMany, removeWord }: { items: QueueItem[]; onRemove: (item: QueueItem) => void; onRemoveMany: (items: QueueItem[], name: string) => void; removeWord: string }) {
+export function QueueTree({ items, onEdit, onRemove, onRemoveMany, removeWord }: { items: QueueItem[]; onEdit: (items: QueueItem[], name: string) => void; onRemove: (item: QueueItem) => void; onRemoveMany: (items: QueueItem[], name: string) => void; removeWord: string }) {
   return (
     <div style={{ display: "grid", gap: "var(--space-xs)" }}>
       {groupBy(items, (i) => i.lora).map(([lora, inLora]) => {
@@ -58,20 +58,29 @@ export function QueueTree({ items, onRemove, onRemoveMany, removeWord }: { items
                       <li key={h.id} className="row" style={{ padding: 0, minHeight: 44 }} title={h.label}>
                         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingLeft: "var(--space-sm)" }}>{presetOf(h.label)}</span>
                         <span className="measured">×{h.count}</span>
+                        <Button variant="ghost" size="icon" aria-label={`${h.label}のタグを編集`} onClick={() => onEdit([h], presetOf(h.label))}>
+                          <Pencil />
+                        </Button>
                         <Button variant="ghost" size="icon" aria-label={`${h.label}を${removeWord}`} onClick={() => onRemove(h)}>
                           <X />
                         </Button>
                       </li>
                     ))}
                   </ul>
-                  <div style={{ padding: "var(--space-xs) var(--space-sm)" }}>
+                  <div style={{ padding: "var(--space-xs) var(--space-sm)", display: "flex", flexWrap: "wrap", gap: "var(--space-xs)" }}>
+                    <Button variant="outline" size="sm" onClick={() => onEdit(inSet, `${loraTitle(lora)} / ${set}`)}>
+                      <Pencil /> このセットのタグを編集
+                    </Button>
                     <Button variant="outline" size="sm" onClick={() => onRemoveMany(inSet, `${loraTitle(lora)} / ${set}`)}>
                       <Trash2 /> このセットを{removeWord}
                     </Button>
                   </div>
                 </details>
               ))}
-              <div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-xs)" }}>
+                <Button variant="outline" size="sm" onClick={() => onEdit(inLora, loraTitle(lora))}>
+                  <Pencil /> このLoRAのタグをまとめて編集
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => onRemoveMany(inLora, loraTitle(lora))}>
                   <Trash2 /> このLoRAをまとめて{removeWord}
                 </Button>
