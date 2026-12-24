@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScreenSheet } from "@/components/shell/screen-sheet";
 import { TagField } from "@/components/shell/tag-field";
+import { TextPresets } from "@/components/shell/text-presets";
 
 const mono = { fontFamily: "var(--font-outlier)", fontSize: "var(--text-sm)" } as const;
 const COLORS = ["black", "white", "red", "blue", "light blue", "green", "yellow", "orange", "purple", "pink", "brown", "grey"];
@@ -170,6 +171,8 @@ export function TagEditSheet({ ids, name, onClose, onSaved }: { ids: string[]; n
 function PartEditor({ part, many, onChange }: { part: Draft; many: boolean; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   const title = part.name ? `${part.slot}: ${part.name}` : part.slot;
+  // 値が1つの変数だけ、生成タブと同じプリセットから選べる(ランダムの変数は候補の一覧なので対象外)
+  const variable = part.random ? undefined : /^%%(\w+)%%$/.exec(part.name)?.[1];
   const changed = part.draft !== part.text;
   const users = part.labels.map((l) => l.split(" / ").pop());
   return (
@@ -199,6 +202,7 @@ function PartEditor({ part, many, onChange }: { part: Draft; many: boolean; onCh
             </span>
           )}
           <TagField multiline value={part.draft} onChange={onChange} rows={part.random ? 8 : 4} style={mono} aria-label={title} />
+          {variable && <TextPresets named scope={`var:${variable}`} label={title} value={part.draft} onPick={onChange} />}
         </div>
       )}
     </details>

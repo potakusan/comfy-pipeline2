@@ -7,6 +7,7 @@ import { api } from "@/lib/client/use-poll";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScreenSheet } from "@/components/shell/screen-sheet";
+import { TextPresets } from "@/components/shell/text-presets";
 
 const KEY = "cp2_release_copy_names";
 
@@ -82,10 +83,12 @@ export function CopySheet({ paths, releaseRoot, onClose }: { paths: string[]; re
           <div style={{ display: "grid", gap: "var(--space-xs)" }}>
             <label htmlFor="cp-character" className="label">作品名(例: キャラクター名)</label>
             <Input id="cp-character" value={names.character} onChange={(e) => setNames({ ...names, character: e.target.value })} placeholder="ノルムー（マイクロビキニ）" />
+            <TextPresets scope="release:character" label="作品名" value={names.character} onPick={(character) => setNames({ ...names, character })} />
           </div>
           <div style={{ display: "grid", gap: "var(--space-xs)" }}>
             <label htmlFor="cp-group" className="label">グループ名</label>
             <Input id="cp-group" value={names.group} onChange={(e) => setNames({ ...names, group: e.target.value })} placeholder="前戯・フェラ" />
+            <TextPresets scope="release:group" label="グループ名" value={names.group} onPick={(group) => setNames({ ...names, group })} />
           </div>
           <div className="panel panel-body">
             <span className="label">コピー先</span>

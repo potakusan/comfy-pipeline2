@@ -219,3 +219,31 @@ export function readSwapLog(): SwapLogEntry[] {
 export function appendSwapLog(entry: SwapLogEntry): void {
   writeJson("swap-log.json", [entry, ...readSwapLog()].slice(0, 100));
 }
+
+// ---- 入力欄のプリセット(変数の値・リリース用フォルダ名) ---------------------------------------------
+
+export interface TextPreset {
+  name: string;
+  text: string;
+}
+
+/** 入力欄(scope: "var:変数名" / "release:character" / "release:group")ごとの、保存した値 */
+export function readTextPresets(scope: string): TextPreset[] {
+  return readJson<Record<string, TextPreset[]>>("text-presets.json", {})[scope] ?? [];
+}
+
+function updateTextPresets(scope: string, fn: (list: TextPreset[]) => TextPreset[]): TextPreset[] {
+  const all = readJson<Record<string, TextPreset[]>>("text-presets.json", {});
+  const next = fn(all[scope] ?? []);
+  writeJson("text-presets.json", { ...all, [scope]: next });
+  return next;
+}
+
+/** 保存する。同じ名前があれば、その場所のまま中身を置き換える */
+export function saveTextPreset(scope: string, preset: TextPreset): TextPreset[] {
+  return updateTextPresets(scope, (list) => (list.some((p) => p.name === preset.name) ? list.map((p) => (p.name === preset.name ? preset : p)) : [...list, preset]));
+}
+
+export function deleteTextPreset(scope: string, name: string): TextPreset[] {
+  return updateTextPresets(scope, (list) => list.filter((p) => p.name !== name));
+}

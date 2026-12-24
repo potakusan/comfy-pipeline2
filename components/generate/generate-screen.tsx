@@ -11,6 +11,7 @@ import type { LibraryResponse, VariableInfo } from "@/lib/client/types";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TagField } from "@/components/shell/tag-field";
+import { TextPresets } from "@/components/shell/text-presets";
 import { Picker, type PickItem } from "./picker";
 import { BatchPresetEditor, LoraEditor, PresetEditor, VariableEditor } from "./editors";
 import { LoraAddSheet } from "./lora-add";
@@ -489,6 +490,7 @@ function VariableRow({ v, value, onValue, onSaveDefault, onEdit }: {
         {v.mode === "input" ? (
           <>
             <TagField value={value} onChange={onValue} placeholder={v.value || "値を入力(タグを検索できます)"} aria-label={`${v.name}の値`} />
+            <TextPresets named scope={`var:${v.name}`} label={v.name} value={value} onPick={onValue} />
             {v.value && !value && (
               <span className="label" style={{ fontSize: "var(--text-xs)", overflowWrap: "anywhere" }}>
                 既定値: <span className="measured">{v.value}</span>(空のままならこれを使います)
