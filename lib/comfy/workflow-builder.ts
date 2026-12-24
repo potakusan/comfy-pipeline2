@@ -98,7 +98,7 @@ export function buildBasePipeline(
 }
 
 /**
- * KSampler→VAEDecode→アップスケール→(upscaleSteps>0時のみ)denoise 0.5固定の
+ * KSampler→VAEDecode→アップスケール→(upscaleSteps>0時のみ)denoise upscaleDenoise(既定0.5)の
  * リファインメントパス→SaveImageという、buildWorkflow/buildCoupleWorkflow/
  * buildColorMaskWorkflow全てで同一のテール処理。latent_imageは常に
  * buildBasePipelineが作る"lat"ノードを参照する。
@@ -190,7 +190,7 @@ export function buildSamplingAndSaveTail(
         cfg: settings.cfg,
         sampler_name: settings.sampler,
         scheduler: settings.scheduler,
-        denoise: 0.5,
+        denoise: settings.upscaleDenoise ?? 0.5,
         model,
         positive,
         negative,

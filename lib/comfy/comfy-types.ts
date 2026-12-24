@@ -32,6 +32,8 @@ export interface GenerationSettings {
   sampler: string;
   scheduler: string;
   denoise: number;
+  /** アップスケール後の描き直し(upscaleSteps > 0 のとき)の強さ。省略時 0.5 */
+  upscaleDenoise?: number;
   upscaleSeed?: number;
 }
 

@@ -71,7 +71,7 @@ pnpm build && pnpm start   # 常用
 - 場所が違うときは環境変数 `COMFY_PIPELINE_DIR` / `COMFYUI_URL` / `OUTPUT_DIR` / `LIBRARY_DIR`。
 - 生成画像は v1 のギャラリーと同じフォルダ・サイドカー JSON(`<file>.json`)・JPG 変換規則で保存する。
 - `lib/comfy/workflow-builder.ts` `adetailer.ts` `lora-family.ts` `prompt-variables.ts` は v1 からのコピー。
-  v1 側を直したらここも合わせる(将来はパッケージ化)。
+  v1 側を直したらここも合わせる(将来はパッケージ化)。差分は `upscaleDenoise`(アップスケール後の denoise。v1 は 0.5 固定)。
 - タグ辞書は v1 と同じ danbooru 日本語タグ CSV。サーバーが初回だけ取得して `data/tags.csv` にキャッシュし、`/api/tags?q=` で候補だけ返す。
 - 追加生成(「＋」)は、v1 の画像ならメタデータの生成レシピ(`recipe`)、v2 の画像なら雛形(`template`。v2 が画像の隣の `.json` に残す)から構成を復元する。どちらも無い画像は、同じプロンプトを別シードで作る。
 - このアプリ自身の状態(生成設定、未確定ジョブ、完成一覧)は `data/` に保存される(git 管理外)。

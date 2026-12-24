@@ -109,8 +109,13 @@ export function SettingsScreen() {
         <Picker label="スケジューラー" items={asItems(options.schedulers.length ? options.schedulers : [draft.scheduler])} value={draft.scheduler} onChange={(v) => v && set({ scheduler: v })} />
         <NumberField id="steps" label="ステップ数" value={draft.steps} onChange={(n) => set({ steps: n })} />
         <NumberField id="cfg" label="CFG" step={0.5} value={draft.cfg} onChange={(n) => set({ cfg: n })} />
+        <NumberField id="denoise" label="ノイズ除去の強さ(denoise)" step={0.05} value={draft.denoise} onChange={(n) => set({ denoise: n })} />
         <NumberField id="upsteps" label="アップスケール後の追加ステップ" value={draft.upscaleSteps} onChange={(n) => set({ upscaleSteps: n })} />
+        <NumberField id="updenoise" label="アップスケール後のノイズ除去の強さ" step={0.05} value={draft.upscaleDenoise ?? 0.5} onChange={(n) => set({ upscaleDenoise: n })} />
       </section>
+      <p className="label">
+        ノイズ除去の強さは 0より大きく1以下。下絵を使わない通常の生成は 1 が標準で、下げると絵が崩れやすくなります。アップスケール後の強さは、追加ステップが1以上のときだけ効き、上げるほど大きく描き直します。
+      </p>
       <p className="label">プリセットとLoRAは comfy-pipeline 側のデータを読み取り専用で共有しています。</p>
       <Button size="lg" disabled={saving} onClick={() => void save()}>
         {saving ? "保存中…" : "保存"}

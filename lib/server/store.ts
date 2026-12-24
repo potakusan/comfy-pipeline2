@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: GenerationSettings = {
   sampler: "euler_ancestral",
   scheduler: "karras",
   denoise: 1,
+  upscaleDenoise: 0.5,
 };
 
 export function readSettings(): GenerationSettings {

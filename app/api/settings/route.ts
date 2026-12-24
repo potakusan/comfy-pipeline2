@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readSettings, writeSettings } from "@/lib/server/store";
 import { listNodeOptions } from "@/lib/server/comfy";
-import { fail } from "@/lib/server/http";
+import { fail, UserError } from "@/lib/server/http";
 import type { GenerationSettings } from "@/lib/comfy/comfy-types";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +12,8 @@ const EDITABLE: (keyof GenerationSettings)[] = [
   "upscaleSteps",
   "steps",
   "cfg",
+  "denoise",
+  "upscaleDenoise",
   "sampler",
   "scheduler",
   "width",
@@ -41,6 +43,10 @@ export async function PUT(req: NextRequest) {
     const body = (await req.json()) as Partial<GenerationSettings>;
     const patch: Record<string, unknown> = {};
     for (const key of EDITABLE) if (key in body) patch[key] = body[key];
+    for (const key of ["denoise", "upscaleDenoise"]) {
+      const v = patch[key];
+      if (v !== undefined && !(typeof v === "number" && v > 0 && v <= 1)) throw new UserError("ノイズ除去の強さは、0より大きく1以下にしてください");
+    }
     return NextResponse.json({ settings: writeSettings(patch as Partial<GenerationSettings>) });
   } catch (e) {
     return fail(e);
