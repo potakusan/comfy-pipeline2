@@ -5,7 +5,8 @@ import { buildWorkflow } from "@/lib/comfy/workflow-builder";
 import { renderItem, type ItemTemplate } from "@/lib/comfy/item";
 import { buildOutputPrefix } from "@/lib/comfy/prompt";
 import { applyEdits, groupParts, type PartEdit, type PartGroup } from "@/lib/comfy/template-parts";
-import type { ImageMetadata, LoraEntry } from "@/lib/comfy/comfy-types";
+import type { ImageMetadata, LoraEntry, Size } from "@/lib/comfy/comfy-types";
+import { pickSize, planSizes } from "@/lib/comfy/size";
 import { ComfyError, deletePending, getHistory, getQueue, interrupt, submitPrompt } from "./comfy";
 import { UserError } from "./http";
 import { getOutputDir, safePath } from "./env";
@@ -32,13 +33,16 @@ const MAX_IMAGES_PER_ENTRY = 500;
 
 export function addToHeld(items: PlannedItem[]): { entries: number; images: number } {
   const held = readHeld();
-  const added: HeldEntry[] = items.map((it) => ({
-    id: randomUUID(),
-    template: it.template,
-    count: Math.min(it.count, MAX_IMAGES_PER_ENTRY),
-    addedAt: Date.now(),
-    ...(it.setId ? { setId: it.setId, setName: it.setName } : {}),
-  }));
+  const added: HeldEntry[] = items.map((it) => {
+    const count = Math.min(it.count, MAX_IMAGES_PER_ENTRY);
+    return {
+      id: randomUUID(),
+      template: { ...it.template, sizePlan: planSizes(it.template.settings, count) },
+      count,
+      addedAt: Date.now(),
+      ...(it.setId ? { setId: it.setId, setName: it.setName } : {}),
+    };
+  });
   writeHeld([...held, ...added]);
   return { entries: added.length, images: added.reduce((s, e) => s + e.count, 0) };
 }
@@ -97,7 +101,7 @@ export function editQueueTags(edits: PartEdit[]): Promise<{ applied: number; ski
 async function resubmit(old: PendingJob): Promise<void> {
   const entry = readEntries()[old.entryId];
   if (!entry) return;
-  const next = await submitImage({ template: entry.template, entryId: old.entryId, index: old.index, kind: old.kind, outputPrefix: old.outputPrefix });
+  const next = await submitImage({ template: entry.template, entryId: old.entryId, index: old.index, kind: old.kind, outputPrefix: old.outputPrefix, size: old.meta.settings });
   updateJobs((js) => [...js, next]);
   await deletePending([old.promptId]);
   const q = await getQueue();
@@ -118,13 +122,16 @@ interface SubmitArgs {
   front?: boolean | "now";
   /** テスト生成は本番のフォルダを汚さないよう専用フォルダへ出す */
   outputPrefix?: string;
+  /** やり直しで引き継ぐ解像度。省略時は雛形の設定から決める */
+  size?: Size;
 }
 
-async function submitImage({ template: t, entryId, index, kind, front, outputPrefix }: SubmitArgs): Promise<PendingJob> {
+async function submitImage({ template: t, entryId, index, kind, front, outputPrefix, size }: SubmitArgs): Promise<PendingJob> {
   const r = renderItem(t);
   const prefix = outputPrefix ?? buildOutputPrefix(t.loraName, t.filePrefix);
+  const settings = { ...t.settings, ...pickSize(t.settings, size ?? t.sizePlan?.[index]) };
   const { workflow, seed, upscaleSeed } = buildWorkflow({
-    settings: t.settings,
+    settings,
     loras: r.loras,
     positivePrompt: r.positive,
     negativePrompt: t.negativePrompt,
@@ -136,7 +143,7 @@ async function submitImage({ template: t, entryId, index, kind, front, outputPre
     loraName: t.loraName,
     positivePrompt: r.positive,
     negativePrompt: t.negativePrompt,
-    settings: { ...t.settings, randomizeSeed: false, seed, ...(upscaleSeed != null ? { upscaleSeed } : {}) },
+    settings: { ...settings, randomizeSeed: false, seed, ...(upscaleSeed != null ? { upscaleSeed } : {}) },
     loras: r.loras,
     queueLabel: t.label,
     createdAt: Date.now(),
@@ -328,11 +335,13 @@ export function pauseAfterCurrentSet(): Promise<{ currentName: string; held: num
       const mine = h.promptIds.filter((id) => removed.has(id));
       const rec = entries[h.entryId];
       if (mine.length === 0 || !rec) continue;
-      toHold.push({ id: randomUUID(), template: rec.template, count: mine.length, addedAt: Date.now(), ...(rec.setId ? { setId: rec.setId, setName: rec.setName } : {}) });
+      // 解像度を等分しているときは、取り消した分の解像度を引き継ぐ
+      const sizePlan = rec.template.sizePlan && readJobs().flatMap((j) => (mine.includes(j.promptId) && j.meta.settings ? [{ width: j.meta.settings.width, height: j.meta.settings.height }] : []));
+      toHold.push({ id: randomUUID(), template: { ...rec.template, sizePlan }, count: mine.length, addedAt: Date.now(), ...(rec.setId ? { setId: rec.setId, setName: rec.setName } : {}) });
     }
     // まだ送っていない分(実行中のプリセット以外)も保留に戻す
     const todoOthers = readTodo().filter((t) => t.id !== currentEntry);
-    for (const t of todoOthers) toHold.push({ id: randomUUID(), template: t.template, count: t.remaining, addedAt: Date.now(), ...(t.setId ? { setId: t.setId, setName: t.setName } : {}) });
+    for (const t of todoOthers) toHold.push({ id: randomUUID(), template: { ...t.template, sizePlan: t.template.sizePlan?.slice(t.nextIndex) }, count: t.remaining, addedAt: Date.now(), ...(t.setId ? { setId: t.setId, setName: t.setName } : {}) });
 
     // 以降は await を挟まず、ジョブ・これから送る分・雛形・保留をまとめて更新する
     updateJobs((js) => js.filter((j) => !removed.has(j.promptId)));
@@ -363,7 +372,7 @@ export function pauseAfterCurrentSet(): Promise<{ currentName: string; held: num
 
 // ---- テスト生成(待たずに先頭へ割り込ませて1枚) ---------------------------------------------
 
-export async function submitTest(item: PlannedItem): Promise<{ promptId: string; label: string }> {
+export async function submitTest(item: PlannedItem, size?: Size): Promise<{ promptId: string; label: string; size: Size }> {
   const entryId = randomUUID();
   const job = await submitImage({
     template: item.template,
@@ -372,10 +381,12 @@ export async function submitTest(item: PlannedItem): Promise<{ promptId: string;
     kind: "test",
     front: true,
     outputPrefix: buildOutputPrefix("test", item.template.filePrefix),
+    size,
   });
   updateEntries((e) => ({ ...e, [entryId]: { template: item.template, total: 1 } }));
   updateJobs((js) => [...js, job]);
-  return { promptId: job.promptId, label: job.label };
+  const { width, height } = job.meta.settings!;
+  return { promptId: job.promptId, label: job.label, size: { width, height } };
 }
 
 // ---- 実行中の「やり直し」「中止」 ----------------------------------------------------------
@@ -405,6 +416,7 @@ export async function redo(mode: RedoMode, promptId?: string): Promise<{ promptI
       kind: job.kind,
       front: "now",
       outputPrefix: job.outputPrefix,
+      size: job.meta.settings,
     });
   } else {
     const m = job.meta;
@@ -537,10 +549,11 @@ export async function startMore(folder: string, group: string, count: number): P
   let submitted = 0;
 
   if (src.template) {
-    updateEntries((e) => ({ ...e, [entryId]: { template: src.template!, total: n } }));
+    const template = { ...src.template, sizePlan: planSizes(src.template.settings, n) };
+    updateEntries((e) => ({ ...e, [entryId]: { template, total: n } }));
     try {
       for (let i = 0; i < n; i++) {
-        const job = await submitImage({ template: src.template, entryId, index: i, kind: "batch", front: true, outputPrefix });
+        const job = await submitImage({ template, entryId, index: i, kind: "batch", front: true, outputPrefix });
         updateJobs((js) => [...js, job]);
         submitted++;
       }

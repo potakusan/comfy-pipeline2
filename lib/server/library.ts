@@ -1,7 +1,8 @@
 import fs from "fs";
 import path from "path";
 import { getLibraryDir } from "./env";
-import type { LoraEntry, Preset, PresetCategory, PresetType } from "@/lib/comfy/comfy-types";
+import { DEFAULT_SIZE_PRESETS, isValidSize, sameSize, type SizePreset } from "@/lib/comfy/size";
+import type { LoraEntry, Preset, PresetCategory, PresetType, Size } from "@/lib/comfy/comfy-types";
 import type { VariableDef, VariableDefs } from "@/lib/comfy/prompt-variables";
 import type { BatchPresetSet, BatchPreset } from "@/lib/comfy/batch";
 
@@ -23,6 +24,7 @@ const FILES = {
   fixedTags: "fixed-tags.json",
   negativePrompt: "negative-prompt.json",
   variationTags: "variation-tags.json",
+  sizePresets: "size-presets.json",
 } as const;
 
 type FileKey = keyof typeof FILES;
@@ -76,6 +78,30 @@ export function readLibrary(): Library {
     negativePrompt: readJson("negativePrompt", ""),
     variationTags: readJson("variationTags", []),
   };
+}
+
+// ---- 解像度の一覧 -----------------------------------------------------------------
+
+export function readSizePresets(): SizePreset[] {
+  const list = readJson<SizePreset[]>("sizePresets", []).filter(isValidSize);
+  return list.length ? list : DEFAULT_SIZE_PRESETS;
+}
+
+/** 追加後の一覧。同じ解像度があれば null */
+export function addSizePreset(size: Size): SizePreset[] | null {
+  const list = readSizePresets();
+  if (list.some((s) => sameSize(s, size))) return null;
+  const next = [...list, { label: `${size.width}×${size.height}`, width: size.width, height: size.height }];
+  writeJson("sizePresets", next);
+  return next;
+}
+
+/** 削除後の一覧。空になる削除はしないで null */
+export function deleteSizePreset(size: Size): SizePreset[] | null {
+  const next = readSizePresets().filter((s) => !sameSize(s, size));
+  if (!next.length) return null;
+  writeJson("sizePresets", next);
+  return next;
 }
 
 // ---- プリセットの編集 -----------------------------------------------------------

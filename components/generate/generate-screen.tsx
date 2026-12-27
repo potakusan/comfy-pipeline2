@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronRight, FlaskConical, Layers, Pencil, Plus, Save, Shuffle } from "lucide-react";
 import { toast } from "sonner";
 import { api, usePoll } from "@/lib/client/use-poll";
-import type { PresetType } from "@/lib/comfy/comfy-types";
+import type { PresetType, Size } from "@/lib/comfy/comfy-types";
 import type { PlanRequest } from "@/lib/server/plan";
 import type { LibraryResponse, VariableInfo } from "@/lib/client/types";
 import { Button } from "@/components/ui/button";
@@ -184,11 +184,11 @@ export function GenerateScreen() {
     }
   }
 
-  async function runTest(presetId?: string) {
+  async function runTest(presetId?: string, size?: Size) {
     if (!request) return;
     try {
-      const r = await api<{ promptId: string; label: string }>("/api/plan", "POST", { action: "test", request, presetId });
-      setTest({ promptId: r.promptId, label: r.label, presetId: presetId ?? null });
+      const r = await api<{ promptId: string; label: string; size: Size }>("/api/plan", "POST", { action: "test", request, presetId, size });
+      setTest({ promptId: r.promptId, label: r.label, presetId: presetId ?? null, size: r.size });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "テスト生成できませんでした");
     }
@@ -379,7 +379,7 @@ export function GenerateScreen() {
         </div>
 
         <div className="stack">
-          {test && <TestResult key={test.promptId} run={test} onClose={() => setTest(null)} onRetry={() => void runTest(test.presetId ?? undefined)} onReplace={(promptId) => setTest({ ...test, promptId })} />}
+          {test && <TestResult key={test.promptId} run={test} onClose={() => setTest(null)} onRetry={() => void runTest(test.presetId ?? undefined, test.size)} onReplace={(promptId) => setTest({ ...test, promptId })} />}
 
           <section className="panel" aria-label="変数">
             <div className="row" style={{ justifyContent: "space-between" }}>

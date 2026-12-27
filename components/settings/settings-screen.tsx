@@ -8,12 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/components/generate/picker";
-import { SIZE_PRESETS } from "@/lib/comfy/prompt";
 import type { GenerationSettings } from "@/lib/comfy/comfy-types";
+import type { SizePreset } from "@/lib/comfy/size";
+import { SizeSection } from "./size-section";
 import type { ClockCapStatus, ThermalSettings } from "@/lib/comfy/thermal";
 
 interface SettingsResponse {
   settings: GenerationSettings;
+  sizes: SizePreset[];
   thermal: ThermalSettings;
   /** いまの GPU 温度(取れなければ null) */
   gpuTemp: number | null;
@@ -92,7 +94,7 @@ export function SettingsScreen() {
     );
   }
 
-  const set = (patch: Partial<GenerationSettings>) => setDraft({ ...draft, ...patch });
+  const set = (patch: Partial<GenerationSettings>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const { options } = data;
 
   return (
@@ -111,17 +113,7 @@ export function SettingsScreen() {
         <Picker label="チェックポイント" items={asItems(options.checkpoints.length ? options.checkpoints : [draft.checkpoint])} value={draft.checkpoint} onChange={(v) => v && set({ checkpoint: v })} />
         <Picker label="アップスケーラー" items={asItems(options.upscalers.length ? options.upscalers : [draft.upscaleModel])} value={draft.upscaleModel} onChange={(v) => v && set({ upscaleModel: v })} />
       </section>
-      <section className="panel panel-body" aria-label="既定サイズ">
-        <span className="label" id="size-label">既定の生成サイズ</span>
-        <div role="group" aria-labelledby="size-label" style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-xs)" }}>
-          {SIZE_PRESETS.map((s) => (
-            <button key={s.label} type="button" className="chip" aria-pressed={draft.width === s.width && draft.height === s.height} onClick={() => set({ width: s.width, height: s.height })}>
-              {s.label} <span className="measured" style={{ marginLeft: 6 }}>{s.width}×{s.height}</span>
-            </button>
-          ))}
-        </div>
-        <p className="label" style={{ fontSize: "var(--text-xs)" }}>生成タブはこのサイズで開きます。生成タブで変えると、その回だけ上書きできます。</p>
-      </section>
+      <SizeSection sizes={data.sizes} draft={draft} onChange={set} onListChanged={reload} />
       <section className="seams" aria-label="サンプリング">
         <Picker label="サンプラー" items={asItems(options.samplers.length ? options.samplers : [draft.sampler])} value={draft.sampler} onChange={(v) => v && set({ sampler: v })} />
         <Picker label="スケジューラー" items={asItems(options.schedulers.length ? options.schedulers : [draft.scheduler])} value={draft.scheduler} onChange={(v) => v && set({ scheduler: v })} />

@@ -1,13 +1,6 @@
 // v1 の lib/comfy/prompt-assembly.ts と同じ組み立て規則(順序・コメント行除去・出力プレフィックス)。
 import type { LoraEntry, Preset } from "./comfy-types";
 
-export const SIZE_PRESETS = [
-  { label: "横長", width: 1536, height: 1136 },
-  { label: "正方形", width: 1024, height: 1024 },
-  { label: "3:4", width: 1152, height: 1536 },
-  { label: "縦長", width: 960, height: 1600 },
-] as const;
-
 export function sanitizeFilePrefix(name: string): string {
   return name.replace(/[/\\:*?"<>|\x00-\x1f]/g, "_").trim().substring(0, 40);
 }

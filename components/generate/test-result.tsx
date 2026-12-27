@@ -5,12 +5,15 @@ import { Ban, Dices, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, usePoll } from "@/lib/client/use-poll";
 import type { JobState } from "@/lib/client/types";
+import type { Size } from "@/lib/comfy/comfy-types";
 import { Button } from "@/components/ui/button";
 
 export interface TestRun {
   promptId: string;
   label: string;
   presetId: string | null;
+  /** この生成で使った解像度(もう1枚で引き継ぐ) */
+  size: Size;
 }
 
 /** テスト生成の結果。待機・生成中は途中画像と進捗、完成したら画像を大きく見せて、不要なら削除できる。 */

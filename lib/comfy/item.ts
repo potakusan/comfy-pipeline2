@@ -1,6 +1,6 @@
 // v1 の QueueItem と hooks/pipeline/resolve-batch.ts(resolveItemBatch) のうち、モバイル版が使う部分。
 // キューに積む「1アイテム」= 同じ素材で N 枚を作る雛形。画像1枚ごとに renderItem でランダム要素を引き直す。
-import type { GenerationSettings, LoraEntry, Preset } from "./comfy-types";
+import type { GenerationSettings, LoraEntry, Preset, Size } from "./comfy-types";
 import { assemblePositivePrompt, isCommentLine } from "./prompt";
 import { applyVariableBindings, extractVariableNames, resolveBindings } from "./prompt-variables";
 import type { VariableBindings, VariableDefs } from "./prompt-variables";
@@ -32,6 +32,8 @@ export interface ItemTemplate {
   negativePrompt: string;
   /** キュー登録時点の設定のスナップショット */
   settings: GenerationSettings;
+  /** ランダム解像度を等分するときの、何枚目にどれを使うかの並び */
+  sizePlan?: Size[];
   variableDefs: VariableDefs;
   /** 入力モードの変数にユーザーが与えた値 */
   variableValues: VariableBindings;

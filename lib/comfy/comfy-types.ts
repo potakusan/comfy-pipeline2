@@ -15,6 +15,11 @@ export interface LoraEntry {
   isArchived?: boolean;
 }
 
+export interface Size {
+  width: number;
+  height: number;
+}
+
 export interface GenerationSettings {
   checkpoint: string;
   modelFamily?: ModelFamily;
@@ -35,6 +40,9 @@ export interface GenerationSettings {
   /** アップスケール後の描き直し(upscaleSteps > 0 のとき)の強さ。省略時 0.5 */
   upscaleDenoise?: number;
   upscaleSeed?: number;
+  /** true: width/height の代わりに、画像1枚ごとに sizePool から選ぶ */
+  randomSize?: boolean;
+  sizePool?: Size[];
 }
 
 export type PresetType = "physical" | "count" | "pose" | "scene" | "other";
