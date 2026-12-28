@@ -34,6 +34,8 @@ export interface ItemTemplate {
   settings: GenerationSettings;
   /** ランダム解像度を等分するときの、何枚目にどれを使うかの並び */
   sizePlan?: Size[];
+  /** 既存のフォルダへ追加するときの保存先(フォルダ/接頭辞)。省略時は今日の日付と LoRA 名から決める */
+  outputPrefix?: string;
   variableDefs: VariableDefs;
   /** 入力モードの変数にユーザーが与えた値 */
   variableValues: VariableBindings;

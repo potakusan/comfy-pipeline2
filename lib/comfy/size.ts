@@ -39,3 +39,9 @@ export function pickSize(settings: Size & { randomSize?: boolean; sizePool?: Siz
   const s = keep ?? (pool.length ? pool[Math.floor(rng() * pool.length)] : settings);
   return { width: s.width, height: s.height };
 }
+
+/** 解像度(sizeKey)ごとの枚数 */
+export type SizeCounts = Record<string, number>;
+
+/** sizes のうち、まだ1枚も無い解像度 */
+export const missingSizes = (counts: SizeCounts, sizes: Size[]): Size[] => sizes.filter((s) => !counts[sizeKey(s)]);

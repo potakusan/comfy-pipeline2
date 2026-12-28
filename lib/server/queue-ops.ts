@@ -6,7 +6,7 @@ import { renderItem, type ItemTemplate } from "@/lib/comfy/item";
 import { buildOutputPrefix } from "@/lib/comfy/prompt";
 import { applyEdits, groupParts, type PartEdit, type PartGroup } from "@/lib/comfy/template-parts";
 import type { ImageMetadata, LoraEntry, Size } from "@/lib/comfy/comfy-types";
-import { pickSize, planSizes } from "@/lib/comfy/size";
+import { isValidSize, missingSizes, pickSize, planSizes, sizeKey } from "@/lib/comfy/size";
 import { ComfyError, deletePending, getHistory, getQueue, interrupt, submitPrompt } from "./comfy";
 import { UserError } from "./http";
 import { getOutputDir, safePath } from "./env";
@@ -24,7 +24,7 @@ import {
 } from "./store";
 import { DATA_DIR } from "./env";
 import type { PlannedItem } from "./plan";
-import { findMoreSource } from "./more";
+import { findMoreSource, frozenTemplate, scanFolderSizes, type GroupSizes } from "./more";
 import { checkThermal } from "./thermal";
 
 const MAX_IMAGES_PER_ENTRY = 500;
@@ -126,9 +126,12 @@ interface SubmitArgs {
   size?: Size;
 }
 
+/** 雛形の画像の保存先(フォルダ/接頭辞) */
+const targetPrefix = (t: ItemTemplate) => t.outputPrefix ?? buildOutputPrefix(t.loraName, t.filePrefix);
+
 async function submitImage({ template: t, entryId, index, kind, front, outputPrefix, size }: SubmitArgs): Promise<PendingJob> {
   const r = renderItem(t);
-  const prefix = outputPrefix ?? buildOutputPrefix(t.loraName, t.filePrefix);
+  const prefix = outputPrefix ?? targetPrefix(t);
   const settings = { ...t.settings, ...pickSize(t.settings, size ?? t.sizePlan?.[index]) };
   const { workflow, seed, upscaleSeed } = buildWorkflow({
     settings,
@@ -549,7 +552,7 @@ export async function startMore(folder: string, group: string, count: number): P
   let submitted = 0;
 
   if (src.template) {
-    const template = { ...src.template, sizePlan: planSizes(src.template.settings, n) };
+    const template = { ...src.template, sizePlan: planSizes(src.template.settings, n), outputPrefix };
     updateEntries((e) => ({ ...e, [entryId]: { template, total: n } }));
     try {
       for (let i = 0; i < n; i++) {
@@ -597,6 +600,72 @@ export async function startMore(folder: string, group: string, count: number): P
     if (submitted === 0) throw e;
   }
   return { entryId, submitted, samePromptOnly: true };
+}
+
+// ---- フォルダに足りない解像度を、プリセットごとに追加 ------------------------------------------------
+
+/** フォルダの解像度ごとの枚数。すでにキューにある分(保留・これから送る分・送信済み)も数え、二重に積まないようにする。 */
+export function folderSizes(folder: string): GroupSizes[] {
+  const groups = scanFolderSizes(folder);
+  if (!groups) throw new UserError("フォルダが見つかりません");
+  const byPrefix = new Map(groups.map((g) => [`${folder}/${g.group}`, g]));
+  const add = (prefix: string, sizes: Size[]) => {
+    const counts = byPrefix.get(prefix)?.counts;
+    if (counts) for (const s of sizes) counts[sizeKey(s)] = (counts[sizeKey(s)] ?? 0) + 1;
+  };
+  // 1枚ごとに抽選する分は、どの解像度になるか決まっていないので数えない
+  const planned = (t: ItemTemplate, from: number, count: number) =>
+    t.sizePlan?.slice(from, from + count) ?? (t.settings.randomSize && t.settings.sizePool?.length ? [] : Array<Size>(count).fill(t.settings));
+  for (const h of readHeld()) add(targetPrefix(h.template), planned(h.template, 0, h.count));
+  for (const t of readTodo()) add(targetPrefix(t.template), planned(t.template, t.nextIndex, t.remaining));
+  for (const j of readJobs()) if (j.meta.settings) add(j.outputPrefix, [j.meta.settings]);
+  return groups;
+}
+
+export interface FillResult {
+  /** 追加したプリセットの数と、枚数の合計 */
+  presets: number;
+  images: number;
+  /** 生成設定が残っていないため、追加できなかったプリセット */
+  skipped: string[];
+  error?: string;
+}
+
+/**
+ * フォルダの各プリセットに、sizes のうちまだ1枚も無い解像度だけを count 枚ずつ追加する。
+ * 枚数が多くなるので「あと n 枚」と違って先頭へ割り込まず、「これから送る分」の最後に積んで1枚ずつ送る。
+ */
+export async function startFillSizes(folder: string, sizes: Size[], count: number): Promise<FillResult> {
+  if (!Number.isInteger(count) || count < 1 || count > 50) throw new UserError("枚数は1〜50で指定してください");
+  if (!sizes.length || !sizes.every(isValidSize)) throw new UserError("解像度を選んでください");
+  const targets = [...new Map(sizes.map((s) => [sizeKey(s), { width: s.width, height: s.height }])).values()];
+  if (targets.length * count > MAX_IMAGES_PER_ENTRY) throw new UserError(`1つのプリセットに追加できるのは${MAX_IMAGES_PER_ENTRY}枚までです`);
+
+  // 数えるところから積むところまでを排他にして、二度押しで重複させない
+  const result = await exclusive(async (): Promise<FillResult> => {
+    const skipped: string[] = [];
+    const items = folderSizes(folder).flatMap(({ group, counts }) => {
+      const missing = missingSizes(counts, targets);
+      if (!missing.length) return [];
+      const src = findMoreSource(folder, group);
+      if (!src) {
+        skipped.push(group);
+        return [];
+      }
+      const sizePlan = missing.flatMap((s) => Array<Size>(count).fill(s));
+      const template: ItemTemplate = { ...(src.template ?? frozenTemplate(src.meta, group)), sizePlan, outputPrefix: `${folder}/${group}` };
+      return [{ id: randomUUID(), template, total: sizePlan.length }];
+    });
+    if (!items.length) {
+      throw new UserError(skipped.length ? "足りないプリセットには生成設定が残っていないため、追加で生成できません" : "選んだ解像度は、すべてのプリセットにすでにあります(キューにある分を含む)");
+    }
+    const set = { setId: `fill:${folder}`, setName: `解像度の追加: ${folder}` };
+    updateEntries((e) => ({ ...e, ...Object.fromEntries(items.map((i) => [i.id, { template: i.template, total: i.total, ...set }])) }));
+    updateTodo((t) => [...t, ...items.map((i) => ({ id: i.id, template: i.template, remaining: i.total, nextIndex: 0, addedAt: Date.now(), ...set }))]);
+    return { presets: items.length, images: items.reduce((n, i) => n + i.total, 0), skipped };
+  });
+  const { error } = await feed();
+  return { ...result, ...(error ? { error } : {}) };
 }
 
 /** 待機中をすべて取り消す: これから送る分と、ComfyUI のキューの待機中。実行中の1枚は止めない。 */

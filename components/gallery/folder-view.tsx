@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronLeft, ListTree, Plus, Star } from "lucide-react";
+import { ArrowLeftRight, ChevronLeft, ListTree, Plus, Scaling, Star } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api, usePoll } from "@/lib/client/use-poll";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import { FillSizesSheet } from "./fill-sizes-sheet";
 import { MoreSheet } from "./more-sheet";
 import { ResetReleaseButton } from "@/components/mosaic/reset-button";
 import { DeleteFolderButton } from "./delete-folder-button";
@@ -128,6 +129,7 @@ export function FolderView({ folder }: { folder: string }) {
   const [active, setActive] = useState<string | null>(null);
   const [indexOpen, setIndexOpen] = useState(false);
   const [more, setMore] = useState<string | null>(null);
+  const [fillOpen, setFillOpen] = useState(false);
   // 入れ替えモード: 同じプリセットの2枚を選んで、ファイル名(連番)を入れ替える
   const [swapMode, setSwapMode] = useState(false);
   const [swapSel, setSwapSel] = useState<string[]>([]);
@@ -350,6 +352,12 @@ export function FolderView({ folder }: { folder: string }) {
             <ArrowLeftRight size={16} aria-hidden style={{ marginRight: 6 }} />
             入れ替え
           </button>
+          {all.length > 0 && (
+            <button type="button" className="chip" onClick={() => setFillOpen(true)}>
+              <Scaling size={16} aria-hidden style={{ marginRight: 6 }} />
+              解像度を追加
+            </button>
+          )}
           {releasedTotal > 0 && <ResetReleaseButton folder={folder} variant="chip" onDone={refresh} />}
           <DeleteFolderButton name={folder} variant="chip" summary={`${all.length}枚${releasedTotal > 0 ? "とリリース分" : ""}`} onDone={() => (window.location.href = "/gallery")} />
           {showIndex && (
@@ -465,6 +473,8 @@ export function FolderView({ folder }: { folder: string }) {
       )}
 
       {more && <MoreSheet folder={folder} group={more} onClose={() => setMore(null)} onImageSaved={refresh} />}
+
+      {fillOpen && <FillSizesSheet folder={folder} onClose={() => setFillOpen(false)} />}
 
       {viewer != null && (
         <Viewer
