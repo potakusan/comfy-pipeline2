@@ -290,17 +290,6 @@ export async function restoreOriginal(relPath: string, scalePercent = 40, qualit
   return path.relative(outputDir, target).split(path.sep).join("/");
 }
 
-/** 手動編集した画像で、mosaic/ の既存ファイルを上書きする(mosaic/ の外は不可)。 */
-export function overwriteMosaicFile(relPath: string, bytes: Buffer): void {
-  const outputDir = getOutputDir();
-  const full = safePath(outputDir, relPath);
-  if (!full || !fs.existsSync(full)) throw new UserError("画像が見つかりません");
-  if (path.basename(path.dirname(full)) !== "mosaic") throw new UserError("mosaic/ の中の画像だけ保存できます");
-  const tmp = `${full}.tmp-${Date.now()}`;
-  fs.writeFileSync(tmp, bytes);
-  fs.renameSync(tmp, full);
-}
-
 // ---- アルバムから外す ----------------------------------------------------------------
 
 /**

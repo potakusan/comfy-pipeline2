@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { MemJobState } from "@/lib/client/types";
 import { finishMosaicJob, onMosaicStarted, trackedJobs, type TrackedJob } from "@/lib/client/mosaic-jobs";
+import { resumeSaves } from "@/lib/client/mosaic-saves";
 import type { MosaicResult } from "@/lib/comfy/mosaic";
 
 const POLL_MS = 1500;
@@ -106,6 +107,9 @@ export function MosaicProgress() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [router]);
+
+  // 前に開いたときに送り終わらなかった、手でなぞったモザイクの保存を続ける
+  useEffect(() => resumeSaves(), []);
 
   return null;
 }
