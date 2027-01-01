@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft, FolderInput, Wand2 } from "lucide-react";
-import { onMosaicFinished } from "@/lib/client/mosaic-jobs";
+import { onAlbumChanged } from "@/lib/client/mosaic-jobs";
 import { usePoll } from "@/lib/client/use-poll";
 import type { MosaicAlbum, MosaicImage } from "@/lib/client/types";
 import { Button } from "@/components/ui/button";
@@ -126,10 +126,10 @@ function AlbumView({ album }: { album: string }) {
 
   const refresh = useCallback(() => void reload(), [reload]);
 
-  // 一括処理が終わったら一覧を取り直す。編集中は、描きかけの画像が一覧から入れ替わって閉じてしまわないよう、編集を閉じたときに回す
+  // 一括処理や保存が終わったら一覧を取り直す。編集中は、描きかけの画像が一覧から入れ替わって閉じてしまわないよう、編集を閉じたときに回す
   useEffect(
     () =>
-      onMosaicFinished((a) => {
+      onAlbumChanged((a) => {
         if (a === album && !editing) refresh();
       }),
     [album, editing, refresh],
@@ -235,7 +235,7 @@ function AlbumView({ album }: { album: string }) {
           onClose={() => setRun(null)}
         />
       )}
-      {copy && <CopySheet paths={copyPaths} releaseRoot={albums?.releaseRoot ?? ""} onClose={() => setCopy(false)} />}
+      {copy && <CopySheet album={album} paths={copyPaths} releaseRoot={albums?.releaseRoot ?? ""} onClose={() => setCopy(false)} />}
     </div>
   );
 }

@@ -10,7 +10,7 @@ export interface TrackedJob {
 
 const KEY = "cp2_mosaic_jobs";
 const STARTED = "cp2:mosaic-started";
-const FINISHED = "cp2:mosaic-finished";
+const CHANGED = "cp2:mosaic-album-changed";
 
 let jobs: TrackedJob[] | null = null;
 
@@ -41,7 +41,12 @@ export function trackMosaicJob(job: TrackedJob): void {
 export function finishMosaicJob(job: TrackedJob): void {
   jobs = trackedJobs().filter((j) => j.id !== job.id);
   store(readStored().filter((j) => j.id !== job.id));
-  window.dispatchEvent(new CustomEvent<string>(FINISHED, { detail: job.album }));
+  notifyAlbumChanged(job.album);
+}
+
+/** アルバムの画像が、画面の裏で変わった(一括処理・保存が終わった)ことを知らせる */
+export function notifyAlbumChanged(album: string): void {
+  window.dispatchEvent(new CustomEvent<string>(CHANGED, { detail: album }));
 }
 
 export function onMosaicStarted(fn: () => void): () => void {
@@ -49,8 +54,8 @@ export function onMosaicStarted(fn: () => void): () => void {
   return () => window.removeEventListener(STARTED, fn);
 }
 
-export function onMosaicFinished(fn: (album: string) => void): () => void {
+export function onAlbumChanged(fn: (album: string) => void): () => void {
   const h = (e: Event) => fn((e as CustomEvent<string>).detail);
-  window.addEventListener(FINISHED, h);
-  return () => window.removeEventListener(FINISHED, h);
+  window.addEventListener(CHANGED, h);
+  return () => window.removeEventListener(CHANGED, h);
 }

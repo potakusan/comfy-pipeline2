@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Hand, ImageDown, Pencil, Redo2, Save, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/client/use-poll";
+import { discardSave, savesSettled, saveInBackground, unsavedImage } from "@/lib/client/mosaic-saves";
 import { applyMosaicToPath, computeAutoMosaicSize, mimeFromExt } from "@/lib/client/mosaic-canvas";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -25,7 +26,7 @@ interface Props {
   total: number;
   /** 前(-1)・次(+1)の画像へ */
   onNavigate: (delta: -1 | 1) => void;
-  /** 変更(保存・差し戻し)があったとき。一覧を取り直す */
+  /** 差し戻したとき。一覧を取り直す(保存は裏で進むので、終わったときに notifyAlbumChanged で知らせる) */
   onChanged: () => void;
   /** 作り直して差し替えたとき(新しいモザイク画像のパス) */
   onReplaced: (newPath: string) => void;
@@ -92,6 +93,9 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
   useEffect(() => {
     let cancelled = false;
     const img = new Image();
+    // まだ裏で保存中(または失敗した)なら、サーバーの古い画像ではなく、編集後の画像を開く
+    const unsaved = unsavedImage(path);
+    const localUrl = unsaved ? URL.createObjectURL(unsaved.blob) : null;
     img.onload = () => {
       if (cancelled) return;
       const canvas = canvasRef.current;
@@ -104,6 +108,7 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
       natural.current = { w: img.naturalWidth, h: img.naturalHeight };
       setBlock(computeAutoMosaicSize(Math.max(img.naturalWidth, img.naturalHeight)));
       recompute();
+      if (unsaved?.failed) setDirty(true);
       setLoading(false);
     };
     img.onerror = () => {
@@ -111,9 +116,10 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
       setLoadError("画像を読み込めませんでした");
       setLoading(false);
     };
-    img.src = `/api/gallery/image?path=${encodeURIComponent(path)}&t=${Date.now()}`;
+    img.src = localUrl ?? `/api/gallery/image?path=${encodeURIComponent(path)}&t=${Date.now()}`;
     return () => {
       cancelled = true;
+      if (localUrl) URL.revokeObjectURL(localUrl);
     };
   }, [path, recompute]);
 
@@ -206,16 +212,14 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
       return false;
     }
     setSaving(true);
+    setDirty(false); // 画像にしている間に描き足したら、また未保存になるように先に下ろす
     try {
       const blob: Blob | null = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), mime, 0.95));
       if (!blob) throw new Error("画像を作れませんでした");
-      const res = await fetch(`/api/mosaic/save?path=${encodeURIComponent(path)}`, { method: "POST", headers: { "Content-Type": mime }, body: blob });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "保存できませんでした");
-      setDirty(false);
-      onChanged();
-      toast.success("保存しました");
+      saveInBackground(path, album, blob); // 送信は待たない。進捗と結果はトーストで出る
       return true;
     } catch (e) {
+      setDirty(true);
       toast.error(e instanceof Error ? e.message : "保存できませんでした");
       return false;
     } finally {
@@ -233,7 +237,9 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
   async function restore() {
     setRestoring(true);
     try {
+      await savesSettled(); // 保存があとから届いて、差し戻した画像を上書きしないように
       const r = await api<{ path: string }>("/api/mosaic/restore", "POST", { path, scalePercent: 40, quality: 100 });
+      discardSave(path);
       toast.success("モザイクなしに差し戻しました");
       setDirty(false);
       onChanged();
@@ -270,7 +276,9 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
           danger: true,
           run: async () => {
             try {
+              await savesSettled();
               await api("/api/mosaic/remove", "POST", { folder: album, filename: sourceName });
+              discardSave(path);
               toast.success("アルバムから外しました");
               setDirty(false);
               onRemoved();
@@ -377,7 +385,7 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
         <Button type="button" variant="outline" disabled={restoring || loading || busy} onClick={askRestore}>
           <ImageDown /> {restoring ? "差し戻し中…" : "モザイクなしに差し戻す"}
         </Button>
-        {sourceName && <ReplacePanel album={album} sourceName={sourceName} onBusy={setBusy} onReplaced={onReplaced} />}
+        {sourceName && <ReplacePanel album={album} sourceName={sourceName} onBusy={setBusy} onReplaced={(p) => { discardSave(path); onReplaced(p); }} />}
         {sourceName && (
           <Button type="button" variant="destructive" disabled={busy} onClick={askRemove}>
             <Trash2 /> アルバムから外す
