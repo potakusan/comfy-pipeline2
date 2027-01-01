@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft, FolderInput, Wand2 } from "lucide-react";
+import { onMosaicFinished } from "@/lib/client/mosaic-jobs";
 import { usePoll } from "@/lib/client/use-poll";
 import type { MosaicAlbum, MosaicImage } from "@/lib/client/types";
 import { Button } from "@/components/ui/button";
@@ -125,6 +126,15 @@ function AlbumView({ album }: { album: string }) {
 
   const refresh = useCallback(() => void reload(), [reload]);
 
+  // 一括処理が終わったら一覧を取り直す。編集中は、描きかけの画像が一覧から入れ替わって閉じてしまわないよう、編集を閉じたときに回す
+  useEffect(
+    () =>
+      onMosaicFinished((a) => {
+        if (a === album && !editing) refresh();
+      }),
+    [album, editing, refresh],
+  );
+
   return (
     <div className="page wide gallery-page">
       <h2 style={{ minWidth: 0, fontSize: "var(--text-lg)", maxWidth: "none", overflowWrap: "anywhere" }}>{album}</h2>
@@ -210,7 +220,10 @@ function AlbumView({ album }: { album: string }) {
             const next = donePaths[editIndex + 1] ?? donePaths[editIndex - 1] ?? null;
             void reload().then(() => setEditing(next));
           }}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            refresh();
+          }}
         />
       )}
       {run && (
@@ -220,7 +233,6 @@ function AlbumView({ album }: { album: string }) {
           unprocessed={pending}
           total={images.filter((i) => i.source).length}
           onClose={() => setRun(null)}
-          onDone={refresh}
         />
       )}
       {copy && <CopySheet paths={copyPaths} releaseRoot={albums?.releaseRoot ?? ""} onClose={() => setCopy(false)} />}

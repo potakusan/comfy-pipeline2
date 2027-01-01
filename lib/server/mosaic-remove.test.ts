@@ -6,7 +6,11 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 // 実データには触れず、一時フォルダを出力フォルダとして使う
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "cp2-remove-"));
 process.env.OUTPUT_DIR = out;
+process.env.DATA_DIR = path.join(out, ".data");
 const { removeFromAlbum, listAlbumImages, resetAlbum, markCopied } = await import("./mosaic");
+const { deleteGalleryFolder } = await import("./folder-delete");
+const { swapImages } = await import("./swap");
+const { tryLock, unlock } = await import("./jobs-memory");
 
 const ALBUM = "20261203-test";
 const REL = `${ALBUM}_release`;
@@ -80,5 +84,26 @@ describe("resetAlbum", () => {
     resetAlbum(ALBUM);
     expect(exists(REL)).toBe(false);
     expect(exists(`${ALBUM}/a_00001_.jpg`)).toBe(true);
+  });
+});
+
+describe("一括処理中のアルバム", () => {
+  beforeEach(seed);
+
+  it("終わるまで、画像を外す・リセット・フォルダの削除・入れ替えを断り、ファイルを残す", () => {
+    const key = path.join(out, REL);
+    markCopied(ALBUM, ["a_00001__mosaic.jpg", "a_00001__mosaic1.jpg", "a_00002__mosaic.jpg"]);
+    expect(tryLock(key)).toBe(true);
+    try {
+      expect(() => removeFromAlbum(ALBUM, "a_00001_.jpg")).toThrow("処理中");
+      expect(() => resetAlbum(ALBUM)).toThrow("処理中");
+      expect(() => deleteGalleryFolder(ALBUM)).toThrow("処理中");
+      expect(() => swapImages(ALBUM, "a_00001_.jpg", "a_00002_.jpg")).toThrow("処理中");
+      expect(exists(`${REL}/a_00001_.jpg`)).toBe(true);
+      expect(exists(`${ALBUM}/a_00001_.jpg`)).toBe(true);
+    } finally {
+      unlock(key);
+    }
+    expect(resetAlbum(ALBUM).removed).toBe(5);
   });
 });

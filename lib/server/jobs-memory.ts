@@ -51,6 +51,7 @@ export function tryLock(key: string): boolean {
   locks.add(key);
   return true;
 }
+export const isLocked = (key: string): boolean => locks.has(key);
 export function unlock(key: string): void {
   locks.delete(key);
 }

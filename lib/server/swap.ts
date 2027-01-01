@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { getOutputDir, IMAGE_EXT, safePath } from "./env";
 import { UserError } from "./http";
+import { assertAlbumIdle } from "./mosaic";
 import { getPoseGroup } from "@/lib/comfy/group";
 import { MOSAIC_NAME } from "@/lib/comfy/mosaic";
 import { appendSwapLog, readRecent, writeRecent } from "./store";
@@ -70,6 +71,7 @@ function swapImagesInner(folder: string, a: string, b: string): SwapResult {
   for (const n of [a, b]) {
     if (!n || path.basename(n) !== n || !IMAGE_EXT.test(n) || !fs.existsSync(path.join(dir, n))) throw new UserError(`画像が見つかりません: ${n}`);
   }
+  assertAlbumIdle(folder);
   if (a === b) throw new UserError("別々の2枚を選んでください");
   if (getPoseGroup(a) !== getPoseGroup(b)) throw new UserError("入れ替えられるのは、同じプリセットの中の2枚だけです");
 

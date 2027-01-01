@@ -3,6 +3,7 @@ import { Atkinson_Hyperlegible_Mono, Host_Grotesk } from "next/font/google";
 import { AppBar } from "@/components/shell/app-bar";
 import { TabBar } from "@/components/shell/tab-bar";
 import { PwaRegister } from "@/components/shell/pwa";
+import { MosaicProgress } from "@/components/shell/mosaic-progress";
 import { UpdateNotice } from "@/components/shell/update-notice";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <TabBar />
         <Toaster position="top-center" />
         <PwaRegister />
+        <MosaicProgress />
         <UpdateNotice />
       </body>
     </html>
