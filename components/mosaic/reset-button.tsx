@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
+import { ensureSaved } from "@/lib/client/mosaic-saves";
 import { api } from "@/lib/client/use-poll";
 import { Button } from "@/components/ui/button";
 
@@ -24,6 +25,7 @@ export function ResetReleaseButton({ folder, variant, onDone }: { folder: string
     if (!armed) return setArmed(true);
     setBusy(true);
     try {
+      await ensureSaved(folder);
       const r = await api<{ removed: number }>("/api/mosaic/reset", "POST", { folder });
       toast.success(`リセットしました(${r.removed}枚を整理)`);
       onDone();

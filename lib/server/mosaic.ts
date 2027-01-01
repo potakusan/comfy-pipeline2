@@ -4,11 +4,17 @@ import fs from "fs";
 import path from "path";
 import sharp from "sharp";
 import { getAutomosaicDir, getOutputDir, IMAGE_EXT, safePath } from "./env";
-import { createMemJob, finishJob, logJob, tryLock, unlock, type MemJob } from "./jobs-memory";
+import { createMemJob, finishJob, isLocked, logJob, tryLock, unlock, type MemJob } from "./jobs-memory";
 import { UserError } from "./http";
 import { MOSAIC_NAME, type MosaicResult, type MosaicRunRequest } from "@/lib/comfy/mosaic";
 
 export const releaseDirOf = (folder: string) => `${folder}_release`;
+
+/** 一括処理の途中で、対象のファイルを消したり名前を変えたりしないための確認 */
+export function assertAlbumIdle(folder: string): void {
+  const dir = safePath(getOutputDir(), releaseDirOf(folder));
+  if (dir && isLocked(dir)) throw new UserError("このアルバムはモザイク処理中です。終わってから操作してください");
+}
 
 function pythonPath(automosaicDir: string): string {
   const venv = path.join(automosaicDir, "venv", "Scripts", "python.exe");
@@ -284,17 +290,6 @@ export async function restoreOriginal(relPath: string, scalePercent = 40, qualit
   return path.relative(outputDir, target).split(path.sep).join("/");
 }
 
-/** 手動編集した画像で、mosaic/ の既存ファイルを上書きする(mosaic/ の外は不可)。 */
-export function overwriteMosaicFile(relPath: string, bytes: Buffer): void {
-  const outputDir = getOutputDir();
-  const full = safePath(outputDir, relPath);
-  if (!full || !fs.existsSync(full)) throw new UserError("画像が見つかりません");
-  if (path.basename(path.dirname(full)) !== "mosaic") throw new UserError("mosaic/ の中の画像だけ保存できます");
-  const tmp = `${full}.tmp-${Date.now()}`;
-  fs.writeFileSync(tmp, bytes);
-  fs.renameSync(tmp, full);
-}
-
 // ---- アルバムから外す ----------------------------------------------------------------
 
 /**
@@ -306,6 +301,7 @@ export function removeFromAlbum(folder: string, filename: string): { removed: nu
   const outputDir = getOutputDir();
   const dir = safePath(outputDir, releaseDirOf(folder));
   if (!dir || !fs.existsSync(dir)) throw new UserError("アルバムが見つかりません");
+  assertAlbumIdle(folder);
   if (!filename || path.basename(filename) !== filename || !IMAGE_EXT.test(filename)) throw new UserError("画像の指定が不正です");
 
   const stem = path.parse(filename).name;
@@ -353,6 +349,7 @@ export function resetAlbum(folder: string): { removed: number } {
   const outputDir = getOutputDir();
   const dir = safePath(outputDir, releaseDirOf(folder));
   if (!dir || !fs.existsSync(dir)) throw new UserError("アルバムが見つかりません");
+  assertAlbumIdle(folder);
 
   const mosaicDir = path.join(dir, "mosaic");
   const mosaics = fs.existsSync(mosaicDir) ? fs.readdirSync(mosaicDir).filter((f) => IMAGE_EXT.test(f)) : [];

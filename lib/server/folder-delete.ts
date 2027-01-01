@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { getOutputDir, IMAGE_EXT, safePath } from "./env";
 import { UserError } from "./http";
+import { assertAlbumIdle } from "./mosaic";
 import { readJobs, readRecent, writeRecent } from "./store";
 
 export interface DeleteFolderResult {
@@ -31,6 +32,7 @@ export function deleteGalleryFolder(name: string): DeleteFolderResult {
   const dir = safePath(outputDir, name);
   if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UserError("フォルダが見つかりません");
   if (readJobs().some((j) => j.outputPrefix.startsWith(`${name}/`))) throw new UserError("このフォルダに生成中・待機中のジョブがあります。終わってから消してください");
+  assertAlbumIdle(name);
 
   const rel = `${name}_release`;
   const relDir = safePath(outputDir, rel);

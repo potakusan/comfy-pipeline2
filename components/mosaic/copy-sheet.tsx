@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { FolderInput } from "lucide-react";
 import { toast } from "sonner";
+import { ensureSaved } from "@/lib/client/mosaic-saves";
 import { api } from "@/lib/client/use-poll";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +27,7 @@ function load(): { character: string; group: string } {
  * モザイク処理済みの画像を、リリース用フォルダ(<ルート>/YYYYMM/YYYYMMDD_作品名/グループ名/)へ 01,02,… の連番でコピーする。
  * 「リリース」タブは、ここに集めた画像からPDF・ZIP・Pixiv用セットを作る。
  */
-export function CopySheet({ paths, releaseRoot, onClose }: { paths: string[]; releaseRoot: string; onClose: () => void }) {
+export function CopySheet({ album, paths, releaseRoot, onClose }: { album: string; paths: string[]; releaseRoot: string; onClose: () => void }) {
   const [names, setNames] = useState(load);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ copied: number; destDir: string; firstName: string; lastName: string } | null>(null);
@@ -43,6 +44,7 @@ export function CopySheet({ paths, releaseRoot, onClose }: { paths: string[]; re
       try {
         localStorage.setItem(KEY, JSON.stringify(names));
       } catch {}
+      await ensureSaved(album); // 裏で保存中の画像を、古いままコピーしない
       const r = await api<{ copied: number; destDir: string; firstName: string; lastName: string }>("/api/mosaic/copy", "POST", { paths, character: names.character, group: names.group });
       setDone(r);
       toast.success(`${r.copied}枚をコピーしました`);

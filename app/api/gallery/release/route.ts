@@ -3,6 +3,7 @@ import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { getOutputDir, safePath } from "@/lib/server/env";
 import { fail } from "@/lib/server/http";
+import { assertAlbumIdle } from "@/lib/server/mosaic";
 
 /**
  * リリース選択 = "<folder>_release/" に画像(とサイドカー)があること。v1 と同じ規約。
@@ -37,6 +38,7 @@ export async function DELETE(req: NextRequest) {
     const { path: rel } = (await req.json()) as { path?: string };
     const s = rel ? split(rel) : null;
     const dest = s ? safePath(getOutputDir(), `${s.folder}_release/${s.rest}`) : null;
+    if (s) assertAlbumIdle(s.folder);
     if (!dest) return NextResponse.json({ error: "パスが不正です" }, { status: 400 });
     for (const f of [dest, `${dest}.json`]) if (fs.existsSync(f)) fs.unlinkSync(f);
     return NextResponse.json({ released: false });

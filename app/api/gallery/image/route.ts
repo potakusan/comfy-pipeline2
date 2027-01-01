@@ -3,6 +3,7 @@ import path from "path";
 import sharp from "sharp";
 import { NextRequest, NextResponse } from "next/server";
 import { getOutputDir, safePath } from "@/lib/server/env";
+import { imageVersion } from "@/lib/server/mosaic-strokes";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
   const etag = `"${Math.round(st.mtimeMs)}-${st.size}-${w}"`;
   const versioned = req.nextUrl.searchParams.has("v");
   const cacheControl = versioned ? "private, max-age=31536000, immutable" : "private, no-cache";
-  const extra: Record<string, string> = versioned ? {} : { ETag: etag };
+  const extra: Record<string, string> = { "X-Image-Version": imageVersion(st), ...(versioned ? {} : { ETag: etag }) };
   if (!versioned && req.headers.get("if-none-match") === etag) {
     return new NextResponse(null, { status: 304, headers: { "Cache-Control": cacheControl, ...extra } });
   }

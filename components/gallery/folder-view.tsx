@@ -6,6 +6,7 @@ import { ArrowLeftRight, ChevronLeft, ListTree, Plus, Scaling, Star } from "luci
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api, usePoll } from "@/lib/client/use-poll";
+import { ensureSaved } from "@/lib/client/mosaic-saves";
 import { getPoseGroup } from "@/lib/comfy/group";
 import { useLongPress } from "@/lib/client/use-long-press";
 import { Button } from "@/components/ui/button";
@@ -284,6 +285,7 @@ export function FolderView({ folder }: { folder: string }) {
     // 代わりに、下のバーに選んだ2枚を見せ、入れ替えたあとは「元に戻す」を出す(もう一度入れ替えるだけで元に戻る)。
     setSwapping(true);
     try {
+      await ensureSaved(folder); // 名前が入れ替わったあとに、別の画像へ保存が届かないように
       const r = await api<{ a: string; b: string }>("/api/gallery/swap", "POST", { folder, a, b });
       setSwapSel([]);
       await reload();
@@ -294,7 +296,8 @@ export function FolderView({ folder }: { folder: string }) {
           label: "元に戻す",
           // 入れ替えたあとの名前の2枚を、もう一度入れ替える
           onClick: () =>
-            void api("/api/gallery/swap", "POST", { folder, a: r.a, b: r.b })
+            void ensureSaved(folder)
+              .then(() => api("/api/gallery/swap", "POST", { folder, a: r.a, b: r.b }))
               .then(() => {
                 toast.success("元に戻しました");
                 return reload();

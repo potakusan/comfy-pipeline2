@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Hand, ImageDown, Pencil, Redo2, Save, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/client/use-poll";
+import { discardSave, saveImage, savesSettled, saveStrokes, unsavedEdits } from "@/lib/client/mosaic-saves";
 import { applyMosaicToPath, computeAutoMosaicSize, mimeFromExt } from "@/lib/client/mosaic-canvas";
+import { toStroke, type MosaicStroke } from "@/lib/comfy/mosaic-path";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { ReplacePanel } from "./replace-panel";
@@ -25,7 +27,7 @@ interface Props {
   total: number;
   /** 前(-1)・次(+1)の画像へ */
   onNavigate: (delta: -1 | 1) => void;
-  /** 変更(保存・差し戻し)があったとき。一覧を取り直す */
+  /** 差し戻したとき。一覧を取り直す(保存は裏で進むので、終わったときに notifyAlbumChanged で知らせる) */
   onChanged: () => void;
   /** 作り直して差し替えたとき(新しいモザイク画像のパス) */
   onReplaced: (newPath: string) => void;
@@ -52,6 +54,12 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
   const natural = useRef<{ w: number; h: number } | null>(null);
   const past = useRef<ImageData[]>([]);
   const future = useRef<ImageData[]>([]);
+  /** 開いてからなぞった線(取り消した分は undone へ)と、そのうち保存に回した分。保存では差分の座標だけを送る */
+  const strokes = useRef<MosaicStroke[]>([]);
+  const undone = useRef<MosaicStroke[]>([]);
+  const saved = useRef<MosaicStroke[]>([]);
+  /** 開いたときの画像の版(別の画像に差し替わっていないかを PC 側で確かめる) */
+  const base = useRef("");
   const points = useRef<{ x: number; y: number }[]>([]);
   const drawing = useRef(false);
 
@@ -92,6 +100,9 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
   useEffect(() => {
     let cancelled = false;
     const img = new Image();
+    // まだ裏で保存中(または失敗した)なら、サーバーの古い画像に、編集を重ねた状態で開く
+    const unsaved = unsavedEdits(path);
+    let localUrl: string | null = null;
     img.onload = () => {
       if (cancelled) return;
       const canvas = canvasRef.current;
@@ -101,9 +112,11 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
       canvas.width = overlay.width = img.naturalWidth;
       canvas.height = overlay.height = img.naturalHeight;
       ctx.drawImage(img, 0, 0);
+      for (const s of unsaved?.strokes ?? []) applyMosaicToPath(ctx, s);
       natural.current = { w: img.naturalWidth, h: img.naturalHeight };
       setBlock(computeAutoMosaicSize(Math.max(img.naturalWidth, img.naturalHeight)));
       recompute();
+      if (unsaved?.failed) setDirty(true);
       setLoading(false);
     };
     img.onerror = () => {
@@ -111,9 +124,24 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
       setLoadError("画像を読み込めませんでした");
       setLoading(false);
     };
-    img.src = `/api/gallery/image?path=${encodeURIComponent(path)}&t=${Date.now()}`;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/gallery/image?path=${encodeURIComponent(path)}&t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error();
+        const blob = await res.blob();
+        if (cancelled) return;
+        base.current = res.headers.get("X-Image-Version") ?? "";
+        localUrl = URL.createObjectURL(unsaved?.blob ?? blob);
+        img.src = localUrl;
+      } catch {
+        if (cancelled) return;
+        setLoadError("画像を読み込めませんでした");
+        setLoading(false);
+      }
+    })();
     return () => {
       cancelled = true;
+      if (localUrl) URL.revokeObjectURL(localUrl);
     };
   }, [path, recompute]);
 
@@ -124,11 +152,14 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
     past.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
     if (past.current.length > MAX_HISTORY) past.current.shift();
     future.current = [];
+    undone.current = [];
     setCanUndo(true);
     setCanRedo(false);
   };
 
-  const step = (from: React.MutableRefObject<ImageData[]>, to: React.MutableRefObject<ImageData[]>) => {
+  const step = (dir: "undo" | "redo") => {
+    const [from, to] = dir === "undo" ? [past, future] : [future, past];
+    const [strokeFrom, strokeTo] = dir === "undo" ? [strokes, undone] : [undone, strokes];
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
@@ -136,6 +167,7 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
     if (!img) return;
     to.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
     ctx.putImageData(img, 0, 0);
+    strokeTo.current.push(strokeFrom.current.pop()!);
     setCanUndo(past.current.length > 0);
     setCanRedo(future.current.length > 0);
     setDirty(true);
@@ -186,13 +218,14 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
   const onUp = () => {
     if (!drawing.current) return;
     drawing.current = false;
-    const pts = points.current;
+    const stroke = toStroke(points.current, block);
     points.current = [];
     overlayRef.current?.getContext("2d")?.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
     const ctx = canvasRef.current?.getContext("2d");
-    if (!ctx || pts.length < MIN_POINTS) return;
+    if (!ctx || stroke.points.length < MIN_POINTS * 2) return;
     pushHistory();
-    applyMosaicToPath(ctx, pts, block);
+    applyMosaicToPath(ctx, stroke);
+    strokes.current.push(stroke);
     setDirty(true);
   };
 
@@ -205,17 +238,26 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
       toast.error("この画像形式(gif/avif など)は手動編集の保存に対応していません");
       return false;
     }
+    // 保存済みの線がそのまま残っていれば、足した線の座標だけを送る(通信が軽く、すぐ終わる)
+    if (saved.current.every((s, i) => strokes.current[i] === s)) {
+      saveStrokes(path, album, base.current, strokes.current.slice(saved.current.length));
+      saved.current = [...strokes.current];
+      setDirty(false);
+      return true;
+    }
+    // 保存済みの線を取り消したときは、座標では表せないので、画像ごと送る
+    const before = saved.current;
+    saved.current = [...strokes.current];
     setSaving(true);
+    setDirty(false); // 画像にしている間に描き足したら、また未保存になるように先に下ろす
     try {
       const blob: Blob | null = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), mime, 0.95));
       if (!blob) throw new Error("画像を作れませんでした");
-      const res = await fetch(`/api/mosaic/save?path=${encodeURIComponent(path)}`, { method: "POST", headers: { "Content-Type": mime }, body: blob });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "保存できませんでした");
-      setDirty(false);
-      onChanged();
-      toast.success("保存しました");
+      saveImage(path, album, base.current, blob); // 送信は待たない。進捗と結果はトーストで出る
       return true;
     } catch (e) {
+      saved.current = before;
+      setDirty(true);
       toast.error(e instanceof Error ? e.message : "保存できませんでした");
       return false;
     } finally {
@@ -233,7 +275,9 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
   async function restore() {
     setRestoring(true);
     try {
+      await savesSettled(); // 保存があとから届いて、差し戻した画像を上書きしないように
       const r = await api<{ path: string }>("/api/mosaic/restore", "POST", { path, scalePercent: 40, quality: 100 });
+      discardSave(path);
       toast.success("モザイクなしに差し戻しました");
       setDirty(false);
       onChanged();
@@ -270,7 +314,9 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
           danger: true,
           run: async () => {
             try {
+              await savesSettled();
               await api("/api/mosaic/remove", "POST", { folder: album, filename: sourceName });
+              discardSave(path);
               toast.success("アルバムから外しました");
               setDirty(false);
               onRemoved();
@@ -288,8 +334,8 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
       if (e.key === "Escape") close();
       if (e.key === "ArrowLeft" && !(e.target instanceof HTMLInputElement)) navigate(-1);
       if (e.key === "ArrowRight" && !(e.target instanceof HTMLInputElement)) navigate(1);
-      if ((e.ctrlKey || e.metaKey) && e.key === "z") step(past, future);
-      if ((e.ctrlKey || e.metaKey) && e.key === "y") step(future, past);
+      if ((e.ctrlKey || e.metaKey) && e.key === "z") step("undo");
+      if ((e.ctrlKey || e.metaKey) && e.key === "y") step("redo");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -305,10 +351,10 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
           <X />
         </Button>
         <span style={{ flex: 1 }} />
-        <Button type="button" variant="ghost" size="icon" aria-label="元に戻す" disabled={!canUndo} onClick={() => step(past, future)}>
+        <Button type="button" variant="ghost" size="icon" aria-label="元に戻す" disabled={!canUndo} onClick={() => step("undo")}>
           <Undo2 />
         </Button>
-        <Button type="button" variant="ghost" size="icon" aria-label="やり直す" disabled={!canRedo} onClick={() => step(future, past)}>
+        <Button type="button" variant="ghost" size="icon" aria-label="やり直す" disabled={!canRedo} onClick={() => step("redo")}>
           <Redo2 />
         </Button>
       </header>
@@ -377,7 +423,7 @@ export function MosaicEditor({ path, album, sourceName, index, total, onNavigate
         <Button type="button" variant="outline" disabled={restoring || loading || busy} onClick={askRestore}>
           <ImageDown /> {restoring ? "差し戻し中…" : "モザイクなしに差し戻す"}
         </Button>
-        {sourceName && <ReplacePanel album={album} sourceName={sourceName} onBusy={setBusy} onReplaced={onReplaced} />}
+        {sourceName && <ReplacePanel album={album} sourceName={sourceName} onBusy={setBusy} onReplaced={(p) => { discardSave(path); onReplaced(p); }} />}
         {sourceName && (
           <Button type="button" variant="destructive" disabled={busy} onClick={askRemove}>
             <Trash2 /> アルバムから外す
